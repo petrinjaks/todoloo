@@ -1,0 +1,192 @@
+package app.todoloo.data
+
+import androidx.room.withTransaction
+import app.todoloo.domain.Completion
+import app.todoloo.domain.DayRules
+import app.todoloo.domain.NewTask
+import app.todoloo.domain.Recurrence
+import app.todoloo.domain.ReminderScheduler
+import app.todoloo.domain.Step
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskDetail
+import app.todoloo.domain.TaskList
+import app.todoloo.domain.TaskRepository
+import app.todoloo.domain.TaskRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/**
+ * [TaskRepository] on the Room database.
+ *
+ * SQL narrows what is read; the day screens then apply [DayRules.showsOn] and
+ * [DayRules.dayOrder] themselves, so the database and the pure rules cannot disagree.
+ * The scheduler is told about every change only after the transaction has committed.
+ */
+class RoomTaskRepository(
+    private val db: TodolooDatabase,
+    private val clock: Clock,
+    private val scheduler: ReminderScheduler,
+) : TaskRepository {
+
+    private val tasks = db.tasks()
+    private val steps = db.steps()
+    private val lists = db.lists()
+
+    /** "Now" at the precision the database stores, so what is written is what is read back. */
+    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+
+    override fun observeOpenForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> {
+        val rows = if (day == today) tasks.observeOpenUpTo(today.toEpochDay()) else tasks.observeOpenOn(day.toEpochDay())
+        return rows.map { entities ->
+            entities.map { it.toDomain() }
+                .filter { DayRules.showsOn(it.task, day, today) }
+                .sortedWith(compareBy(DayRules.dayOrder) { it.task })
+        }.distinctUntilChanged()
+    }
+
+    override fun observeDoneForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> {
+        val rows = if (day == today) {
+            val zone = clock.zone
+            val from = today.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            tasks.observeFinishedBetween(from, until)
+        } else {
+            tasks.observeFinishedOn(day.toEpochDay())
+        }
+        return rows.map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeList(listId: Long): Flow<List<TaskRow>> =
+        tasks.observeList(listId).map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+
+    override fun observeTask(taskId: Long): Flow<TaskDetail?> =
+        tasks.observeWithSteps(taskId).map { it?.toDomain() }.distinctUntilChanged()
+
+    override suspend fun getTask(taskId: Long): Task? = tasks.get(taskId)?.toDomain()
+
+    override suspend fun openTasksWithReminder(): List<Task> = tasks.openWithReminder().map { it.toDomain() }
+
+    override suspend fun add(draft: NewTask): Long {
+        val created = db.withTransaction {
+            val task = Task(
+                title = draft.title,
+                listId = existingListOrInbox(draft.listId),
+                day = draft.day,
+                reminderTime = draft.reminderTime,
+                createdAt = now(),
+            ).normalised()
+            task.copy(id = tasks.insert(TaskEntity.from(task)))
+        }
+        scheduler.sync(created)
+        return created.id
+    }
+
+    override suspend fun update(task: Task) {
+        val saved = db.withTransaction {
+            val stored = tasks.get(task.id) ?: return@withTransaction null
+            val next = task.copy(
+                listId = existingListOrInbox(task.listId),
+                createdAt = Instant.ofEpochMilli(stored.createdAt),
+                completedAt = stored.completedAt?.let(Instant::ofEpochMilli),
+            ).normalised()
+            tasks.update(TaskEntity.from(next))
+            next
+        }
+        saved?.let(scheduler::sync)
+    }
+
+    override suspend fun complete(taskId: Long): Completion? {
+        val now = now()
+        val today = LocalDate.now(clock)
+        val result = db.withTransaction {
+            val task = tasks.get(taskId)?.toDomain()
+            if (task == null || task.isDone) return@withTransaction null
+            tasks.setCompletedAt(taskId, now.toEpochMilli())
+            val finished = task.copy(completedAt = now)
+
+            val next = nextOccurrence(task, today, now)
+            Completion(taskId, next?.id) to listOfNotNull(finished, next)
+        } ?: return null
+        val (completion, touched) = result
+        touched.forEach(scheduler::sync)
+        return completion
+    }
+
+    /**
+     * Creates the occurrence that follows [task] with its steps reset, or returns null when
+     * the task does not repeat or the occurrence already exists. Runs inside [complete]'s
+     * transaction.
+     */
+    private suspend fun nextOccurrence(task: Task, today: LocalDate, now: Instant): Task? {
+        val rule = task.repeatRule ?: return null
+        val day = task.day ?: return null
+        val nextDay = Recurrence.next(rule, day, today)
+        if (tasks.openOccurrenceExists(task.title, task.listId, rule.encode(), nextDay.toEpochDay())) return null
+
+        val draft = task.copy(id = 0, day = nextDay, createdAt = now, completedAt = null)
+        val created = draft.copy(id = tasks.insert(TaskEntity.from(draft)))
+        steps.insertAll(
+            steps.forTask(task.id).map { it.copy(id = 0, taskId = created.id, done = false) },
+        )
+        return created
+    }
+
+    override suspend fun undoComplete(completion: Completion) {
+        val reopened = db.withTransaction {
+            completion.nextTaskId?.let { tasks.delete(it) }
+            tasks.setCompletedAt(completion.taskId, null)
+            tasks.get(completion.taskId)?.toDomain()
+        }
+        completion.nextTaskId?.let(scheduler::cancel)
+        reopened?.let(scheduler::sync)
+    }
+
+    override suspend fun reopen(taskId: Long) {
+        val reopened = db.withTransaction {
+            tasks.setCompletedAt(taskId, null)
+            tasks.get(taskId)?.toDomain()
+        }
+        reopened?.let(scheduler::sync)
+    }
+
+    override suspend fun delete(taskId: Long) {
+        tasks.delete(taskId)
+        scheduler.cancel(taskId)
+    }
+
+    override suspend fun clearDone(listId: Long) {
+        val removed = db.withTransaction {
+            tasks.finishedIdsInList(listId).also { if (it.isNotEmpty()) tasks.deleteAll(it) }
+        }
+        removed.forEach(scheduler::cancel)
+    }
+
+    override suspend fun addStep(taskId: Long, title: String): Long {
+        val clean = title.trim()
+        require(clean.isNotEmpty()) { "A step needs a title" }
+        return db.withTransaction {
+            require(tasks.get(taskId) != null) { "There is no task $taskId" }
+            val position = (steps.maxPosition(taskId) ?: -1) + 1
+            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position))
+        }
+    }
+
+    override suspend fun updateStep(step: Step) {
+        val clean = step.title.trim()
+        require(clean.isNotEmpty()) { "A step needs a title" }
+        steps.setTitleAndDone(step.id, clean, step.done)
+    }
+
+    override suspend fun deleteStep(stepId: Long) {
+        steps.delete(stepId)
+    }
+
+    /** [listId] when that list exists, otherwise the Inbox, so a task never points at nothing. */
+    private suspend fun existingListOrInbox(listId: Long): Long =
+        if (lists.exists(listId)) listId else TaskList.INBOX_ID
+}

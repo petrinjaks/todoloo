@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminder_channel_name">Reminders</string>
+    <string name="reminder_channel_description">A task\'s reminder at the time you set</string>
+    <string name="reminder_action_done">Done</string>
+    <string name="reminder_action_snooze">Snooze 1 hour</string>
+</resources>

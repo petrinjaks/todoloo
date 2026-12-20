@@ -1,0 +1,90 @@
+# Todoloo
+
+A day-first todo app for Android. It opens on Today, every task belongs to a day, and
+setting a day or a reminder takes one tap.
+
+<p>
+  <img src="docs/screenshots/today.png" alt="Today: the tasks for the day in one panel" width="240">
+  <img src="docs/screenshots/adding.png" alt="Adding a task with day and reminder chips" width="240">
+  <img src="docs/screenshots/detail.png" alt="The task detail sheet" width="240">
+</p>
+
+- **Private.** No account, no sync, no network permission. Tasks never leave the phone.
+- **Days first.** Today shows what is due, plus anything unfinished from earlier days,
+  tagged "from Fri".
+- **One-tap scheduling.** Type a task, tap a day chip and a time chip.
+- **Also:** lists, reminders with Done and Snooze, recurring tasks, steps, notes, and
+  backup to one JSON file.
+
+Android 8.0 or later.
+
+## Install
+
+Todoloo is not in an app store; you install it from a file.
+
+1. On the phone, open the [latest release](../../releases/latest) and download
+   `todoloo-0.1.0.apk`.
+2. Open the file. If Android asks whether your browser may install apps, allow it.
+3. Tap **Install**. If Play Protect warns about an unknown developer, install anyway.
+
+To update, install the newer file over the old one. Your tasks stay.
+
+## Using it
+
+- **Days:** tap a day key to see that day, or the calendar key for any date. Back
+  returns to Today.
+- **Add:** type in the bar at the bottom and pick a day and a reminder from the chips.
+- **Finish:** tap the circle. Undo shows for a few seconds.
+- **Edit:** tap a task for its day, reminder, repeat, list, steps and notes.
+- **Postpone:** swipe a task left to move it to tomorrow.
+- **Lists:** the list key on Today opens the Inbox and your lists. A task without a day
+  waits in its list.
+- **Settings:** on the Lists screen. Preset reminder times, backup, and whether
+  reminders can fire on time.
+
+The app is always light. Android's accessibility setting "Make more apps dark" still
+darkens it.
+
+## Reminders
+
+A reminder fires at its time, even when the app is closed or the phone has restarted.
+The notification offers **Done** and **Snooze 1 hour**.
+
+If a reminder does not arrive, open Settings in the app: it names the problem and links
+to the phone setting that fixes it. On phones with a strict battery manager, set
+Todoloo's battery use to "Unrestricted". After a force-stop, open the app once so it
+can set its alarms again.
+
+## Backup
+
+Settings > Export backup writes one JSON file wherever you choose. Import backup
+**replaces everything** in the app with that file, after asking. Android's cloud backup
+is off for this app, so the export is the only backup.
+
+## Privacy
+
+Four permissions: notifications, exact alarms (two, for different Android versions), and
+starting after a restart to set the alarms again. No network access, no analytics, no
+third-party services.
+
+## Build
+
+Needs JDK 17 or newer and the Android SDK (platform 37.2, build tools 36.0.0), with the
+SDK path in `local.properties` or `ANDROID_HOME`.
+
+```
+./gradlew testDebugUnitTest assembleDebug
+```
+
+`./gradlew assembleRelease` signs the build only if it finds a keystore and a
+`signing.properties` file in the folder named by `TODOLOO_SIGNING_DIR` (default:
+`todoloo-signing` in your home folder). Keep both out of the repository.
+
+Kotlin and Jetpack Compose in one module, with no Material library: `domain` (rules),
+`data` (Room, backup), `reminders` (alarms, notifications), `ui` (components, screens).
+
+## Licence
+
+[MIT](LICENSE). The typeface is
+[Hanken Grotesk](https://fonts.google.com/specimen/Hanken+Grotesk), under the
+[SIL Open Font Licence](licenses/HankenGrotesk-OFL.txt).

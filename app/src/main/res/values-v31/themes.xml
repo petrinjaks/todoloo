@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 and later always show a launch screen while an app starts. Ours is
+         only the housing colour, with no icon, so starting the app looks like its own
+         background appearing and then Today, not like a splash screen. -->
+    <style name="Theme.Todoloo" parent="Base.Theme.Todoloo">
+        <item name="android:windowSplashScreenBackground">@color/dial_housing</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_blank</item>
+    </style>
+</resources>

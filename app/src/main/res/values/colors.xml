@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirrors of the Dial tokens for the few places that need XML: the window
+         background, the launcher icon and notifications. Compose code uses DialColors. -->
+    <color name="dial_housing">#E3E2DC</color>
+    <color name="dial_panel">#FAFAF7</color>
+    <color name="dial_ink">#1C1C1A</color>
+    <color name="dial_signal">#F2B600</color>
+</resources>

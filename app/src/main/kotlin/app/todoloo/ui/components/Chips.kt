@@ -1,0 +1,83 @@
+package app.todoloo.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.todoloo.ui.theme.DialColors
+import app.todoloo.ui.theme.DialDimens
+import app.todoloo.ui.theme.DialType
+
+/** Where a chip sits, which decides its resting colour. */
+enum class ChipSurface {
+    /** On the housing (the quick-add rows): chips are panel-coloured. */
+    Housing,
+
+    /** Inside a panel or sheet: chips are housing-coloured. */
+    Panel,
+}
+
+/**
+ * A pill chip. Selected is ink with panel-coloured text, wherever it sits. [dot] puts
+ * the yellow reminder dot before the label (the detail sheet's chosen reminder).
+ */
+@Composable
+fun Chip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    surface: ChipSurface = ChipSurface.Housing,
+    dot: Boolean = false,
+) {
+    val shape = RoundedCornerShape(DialDimens.ChipRadius)
+    val fill = when {
+        selected -> DialColors.Ink
+        surface == ChipSurface.Housing -> DialColors.Panel
+        else -> DialColors.Housing
+    }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(fill, shape)
+            .dialClickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot) {
+            ReminderDot()
+            Spacer(Modifier.width(6.dp))
+        }
+        DialText(label, DialType.Chip, color = if (selected) DialColors.Panel else DialColors.Ink)
+    }
+}
+
+/** Chips that wrap onto further lines, 6 dp apart both ways. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ChipRow(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
+        verticalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
+    ) {
+        content()
+    }
+}

@@ -1,0 +1,482 @@
+package app.todoloo.domain
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** What every [TaskRepository] must do. Run against the fake and against Room. */
+abstract class TaskRepositoryContract : RepositoryContract() {
+
+    private suspend fun openTitles(day: LocalDate, today: LocalDate = this.today): List<String> =
+        tasks.observeOpenForDay(day, today).now().map { it.task.title }
+
+    private suspend fun doneTitles(day: LocalDate, today: LocalDate = this.today): List<String> =
+        tasks.observeDoneForDay(day, today).now().map { it.task.title }
+
+    /** Adds a task one minute after the previous one, so "order added" is unambiguous. */
+    private suspend fun add(
+        title: String,
+        day: LocalDate? = today,
+        time: LocalTime? = null,
+        listId: Long = TaskList.INBOX_ID,
+    ): Long {
+        clock.advanceSeconds(60)
+        return tasks.add(NewTask(title, listId = listId, day = day, reminderTime = time))
+    }
+
+    private suspend fun addRepeating(title: String, rule: RepeatRule, day: LocalDate = today, time: LocalTime? = null): Long {
+        val id = add(title, day, time)
+        tasks.update(tasks.getTask(id)!!.copy(repeatRule = rule))
+        return id
+    }
+
+    // Adding
+
+    @Test
+    fun `add trims the title, stamps the creation time and tells the scheduler`() = runTest {
+        val id = tasks.add(NewTask("  Buy stamps  ", day = today, reminderTime = LocalTime.of(14, 55)))
+        val stored = tasks.getTask(id)!!
+        assertEquals("Buy stamps", stored.title)
+        assertEquals(clock.now, stored.createdAt)
+        assertEquals(TaskList.INBOX_ID, stored.listId)
+        assertEquals(LocalTime.of(14, 55), stored.reminderTime)
+        assertNull(stored.completedAt)
+        assertEquals(listOf(stored), scheduler.synced)
+    }
+
+    @Test
+    fun `add rejects a blank title and stores nothing`() = runTest {
+        assertRejected { tasks.add(NewTask("   ", day = today)) }
+        assertEquals(emptyList<String>(), openTitles(today))
+        assertTrue(scheduler.synced.isEmpty())
+    }
+
+    @Test
+    fun `add drops a reminder without a day and puts a task for an unknown list in the Inbox`() = runTest {
+        val noDay = tasks.add(NewTask("Some day", reminderTime = LocalTime.of(7, 0)))
+        assertNull(tasks.getTask(noDay)!!.reminderTime)
+        val orphan = tasks.add(NewTask("Lost", listId = 999))
+        assertEquals(TaskList.INBOX_ID, tasks.getTask(orphan)!!.listId)
+    }
+
+    // Days and rollover
+
+    @Test
+    fun `a future task is not on today until today reaches its day`() = runTest {
+        val monday = today.plusDays(2)
+        add("Dentist", monday)
+        assertEquals(emptyList<String>(), openTitles(today))
+        assertEquals(listOf("Dentist"), openTitles(monday))
+        assertEquals(listOf("Dentist"), openTitles(monday, today = monday))
+        assertNull(DayRules.carriedFrom(tasks.observeOpenForDay(monday, monday).now().single().task, monday, monday))
+    }
+
+    @Test
+    fun `an unfinished task from an earlier day is on today and tagged with its day`() = runTest {
+        val monday = today.plusDays(2)
+        add("Dentist", monday)
+
+        val tuesday = monday.plusDays(1)
+        val row = tasks.observeOpenForDay(tuesday, tuesday).now().single()
+        assertEquals(monday, DayRules.carriedFrom(row.task, tuesday, tuesday))
+        assertEquals("from Mon", DayRules.carriedLabel(monday, tuesday))
+        // Six days old still says the weekday; seven days old says the date.
+        assertEquals("from Mon", DayRules.carriedLabel(monday, monday.plusDays(6)))
+        assertEquals("from 21 Dec", DayRules.carriedLabel(monday, monday.plusDays(7)))
+        assertEquals(listOf("Dentist"), openTitles(monday.plusDays(7), today = monday.plusDays(7)))
+        // A day that is not today shows only its own tasks.
+        assertEquals(emptyList<String>(), openTitles(tuesday.plusDays(1), today = tuesday))
+    }
+
+    @Test
+    fun `day screens agree with DayRules for every kind of task`() = runTest {
+        add("Old", today.minusDays(9))
+        add("Yesterday", today.minusDays(1))
+        add("Today", today)
+        add("Tomorrow", today.plusDays(1))
+        add("No day", null)
+        val finished = add("Finished", today)
+        tasks.complete(finished)
+
+        assertEquals(setOf("Old", "Yesterday", "Today"), openTitles(today).toSet())
+        assertEquals(listOf("Tomorrow"), openTitles(today.plusDays(1)))
+        assertEquals(listOf("Yesterday"), openTitles(today.minusDays(1)))
+    }
+
+    @Test
+    fun `reminders come first by time and the rest follow in the order added`() = runTest {
+        add("Plain early")
+        add("Evening", time = LocalTime.of(19, 0))
+        add("Carried", today.minusDays(3))
+        add("Morning", time = LocalTime.of(7, 0))
+        add("Plain late")
+        add("Old evening", today.minusDays(1), LocalTime.of(18, 0))
+        assertEquals(
+            listOf("Morning", "Old evening", "Evening", "Plain early", "Carried", "Plain late"),
+            openTitles(today),
+        )
+    }
+
+    @Test
+    fun `without reminder times a day is in the order added`() = runTest {
+        add("First")
+        add("Second", today.minusDays(4))
+        add("Third")
+        assertEquals(listOf("First", "Second", "Third"), openTitles(today))
+    }
+
+    @Test
+    fun `done today means finished on today's date in the clock's zone`() = runTest {
+        // Auckland is UTC+13 in December: local midnight is 11:00 UTC the day before.
+        clock.zoneId = ZoneId.of("Pacific/Auckland")
+        val friday = today.minusDays(1)
+
+        clock.setLocal(friday, 23, 30) // 10:30 UTC on Friday: Friday locally.
+        val lateFriday = add("Late Friday", friday)
+        tasks.complete(lateFriday)
+
+        clock.setLocal(today, 9, 0) // 20:00 UTC on Friday: already Saturday locally.
+        val earlySaturday = add("Early Saturday", friday)
+        tasks.complete(earlySaturday)
+        clock.advanceSeconds(60)
+        tasks.complete(add("Later Saturday", today.plusDays(3)))
+
+        assertEquals(listOf("Later Saturday", "Early Saturday"), doneTitles(today))
+        // Another day's Done section shows the finished tasks assigned to it, whenever finished.
+        assertEquals(listOf("Early Saturday", "Late Friday"), doneTitles(friday))
+    }
+
+    // Updating
+
+    @Test
+    fun `update saves the editable fields and keeps the stored timestamps`() = runTest {
+        val listId = lists.create("Work")
+        val id = add("Draft", today)
+        tasks.complete(id)
+        val stored = tasks.getTask(id)!!
+        scheduler.synced.clear()
+
+        tasks.update(
+            stored.copy(
+                title = " Final ",
+                notes = "Line one\nLine two",
+                listId = listId,
+                day = today.plusDays(1),
+                reminderTime = LocalTime.of(8, 30),
+                repeatRule = RepeatRule.Daily,
+                createdAt = stored.createdAt.plusSeconds(999),
+                completedAt = null,
+            ),
+        )
+        val saved = tasks.getTask(id)!!
+        assertEquals(
+            stored.copy(
+                title = "Final",
+                notes = "Line one\nLine two",
+                listId = listId,
+                day = today.plusDays(1),
+                reminderTime = LocalTime.of(8, 30),
+                repeatRule = RepeatRule.Daily,
+            ),
+            saved,
+        )
+        assertEquals(listOf(saved), scheduler.synced)
+    }
+
+    @Test
+    fun `clearing the day clears the reminder and the repeat rule`() = runTest {
+        val id = addRepeating("Water the plants", RepeatRule.Weekly(DayOfWeek.SATURDAY), time = LocalTime.of(9, 0))
+        tasks.update(tasks.getTask(id)!!.copy(day = null))
+        val saved = tasks.getTask(id)!!
+        assertNull(saved.reminderTime)
+        assertNull(saved.repeatRule)
+    }
+
+    @Test
+    fun `update ignores unknown ids and rejects a blank title`() = runTest {
+        val id = add("Keep me")
+        scheduler.synced.clear()
+        tasks.update(Task(id = 999, title = "Ghost", createdAt = clock.now))
+        assertNull(tasks.getTask(999))
+        assertTrue(scheduler.synced.isEmpty())
+        assertRejected { tasks.update(tasks.getTask(id)!!.copy(title = " ")) }
+        assertEquals("Keep me", tasks.getTask(id)!!.title)
+    }
+
+    @Test
+    fun `update to a list that does not exist puts the task in the Inbox`() = runTest {
+        val listId = lists.create("Home")
+        val id = add("Bins", listId = listId)
+        tasks.update(tasks.getTask(id)!!.copy(listId = 999))
+        assertEquals(TaskList.INBOX_ID, tasks.getTask(id)!!.listId)
+    }
+
+    // Completing
+
+    @Test
+    fun `completing a one-off task finishes it now and tells the scheduler`() = runTest {
+        val id = add("Call the supplier", time = LocalTime.of(14, 0))
+        scheduler.synced.clear()
+        clock.advanceSeconds(300)
+
+        val completion = tasks.complete(id)
+        assertEquals(Completion(id, null), completion)
+        val finished = tasks.getTask(id)!!
+        assertEquals(clock.now, finished.completedAt)
+        assertEquals(listOf(finished), scheduler.synced)
+        assertEquals(emptyList<String>(), openTitles(today))
+        assertEquals(listOf("Call the supplier"), doneTitles(today))
+    }
+
+    @Test
+    fun `completing a finished or unknown task returns null`() = runTest {
+        val id = add("Once")
+        tasks.complete(id)
+        assertNull(tasks.complete(id))
+        assertNull(tasks.complete(999))
+    }
+
+    @Test
+    fun `completing a recurring task creates exactly one next occurrence with steps reset`() = runTest {
+        val listId = lists.create("Home")
+        val id = add("Weekly review", time = LocalTime.of(14, 55), listId = listId)
+        tasks.update(tasks.getTask(id)!!.copy(notes = "Bring the folder", repeatRule = RepeatRule.Weekly(DayOfWeek.SATURDAY)))
+        val first = tasks.addStep(id, "Clear the inbox")
+        tasks.addStep(id, "Plan the week")
+        tasks.updateStep(Step(id = first, taskId = id, title = "Clear the inbox", done = true))
+        scheduler.synced.clear()
+
+        val completion = tasks.complete(id)!!
+        val nextId = completion.nextTaskId!!
+        val next = tasks.observeTask(nextId).now()!!
+        assertEquals("Weekly review", next.task.title)
+        assertEquals("Bring the folder", next.task.notes)
+        assertEquals(listId, next.task.listId)
+        assertEquals(today.plusDays(7), next.task.day)
+        assertEquals(LocalTime.of(14, 55), next.task.reminderTime)
+        assertEquals(RepeatRule.Weekly(DayOfWeek.SATURDAY), next.task.repeatRule)
+        assertNull(next.task.completedAt)
+        assertEquals(clock.now, next.task.createdAt)
+        assertEquals(listOf("Clear the inbox", "Plan the week"), next.steps.map { it.title })
+        assertEquals(listOf(false, false), next.steps.map { it.done })
+        assertEquals(listOf(true, false), tasks.observeTask(id).now()!!.steps.map { it.done })
+
+        assertEquals(listOf(id, nextId), scheduler.synced.map { it.id })
+        assertEquals(listOf("Weekly review"), openTitles(today.plusDays(7)))
+    }
+
+    @Test
+    fun `every repeat choice creates its next occurrence on the day Recurrence gives`() = runTest {
+        val kinds = RepeatKind.entries - RepeatKind.NEVER
+        for (kind in kinds) {
+            // Due two days ago, so the occurrence is finished late.
+            val due = today.minusDays(2)
+            val rule = RepeatRule.of(kind, due, everyDays = 3)!!
+            val id = addRepeating("Repeat ${kind.label}", rule, day = due, time = LocalTime.of(6, 45))
+            val next = tasks.getTask(tasks.complete(id)!!.nextTaskId!!)!!
+            assertEquals(kind.label, Recurrence.next(rule, due, today), next.day)
+            assertEquals(rule, next.repeatRule)
+            assertEquals(LocalTime.of(6, 45), next.reminderTime)
+        }
+        assertEquals(kinds.size, tasks.openTasksWithReminder().size)
+    }
+
+    @Test
+    fun `a task without a day or rule never creates an occurrence`() = runTest {
+        assertNull(tasks.complete(add("No day", day = null))!!.nextTaskId)
+        assertNull(tasks.complete(add("No rule"))!!.nextTaskId)
+    }
+
+    @Test
+    fun `a recurring task finished late comes back after today, not in the past`() = runTest {
+        val id = addRepeating("Stretch", RepeatRule.Daily, day = today.minusDays(5))
+        val next = tasks.getTask(tasks.complete(id)!!.nextTaskId!!)!!
+        assertEquals(today.plusDays(1), next.day)
+    }
+
+    @Test
+    fun `undo removes the next occurrence with its steps and reopens the task`() = runTest {
+        val id = addRepeating("Water the plants", RepeatRule.Daily, time = LocalTime.of(9, 0))
+        tasks.addStep(id, "Fill the can")
+        val completion = tasks.complete(id)!!
+        val nextId = completion.nextTaskId!!
+        scheduler.synced.clear()
+
+        tasks.undoComplete(completion)
+        assertNull(tasks.getTask(nextId))
+        assertNull(tasks.observeTask(nextId).now())
+        val reopened = tasks.getTask(id)!!
+        assertNull(reopened.completedAt)
+        assertEquals(listOf("Fill the can"), tasks.observeTask(id).now()!!.steps.map { it.title })
+        assertEquals(listOf(nextId), scheduler.cancelled)
+        assertEquals(listOf(reopened), scheduler.synced)
+        assertEquals(emptyList<String>(), openTitles(today.plusDays(1)))
+    }
+
+    @Test
+    fun `finishing again after reopening does not duplicate the next occurrence`() = runTest {
+        val id = addRepeating("Water the plants", RepeatRule.Daily)
+        val firstCompletion = tasks.complete(id)!!
+        assertNotNull(firstCompletion.nextTaskId)
+
+        tasks.reopen(id)
+        assertNull(tasks.getTask(id)!!.completedAt)
+        assertNotNull("reopen leaves the later occurrence alone", tasks.getTask(firstCompletion.nextTaskId!!))
+
+        val second = tasks.complete(id)!!
+        assertNull(second.nextTaskId)
+        assertEquals(listOf("Water the plants"), openTitles(today.plusDays(1)))
+    }
+
+    @Test
+    fun `reopen tells the scheduler and ignores unknown ids`() = runTest {
+        val id = add("Once", time = LocalTime.of(20, 0))
+        tasks.complete(id)
+        scheduler.synced.clear()
+        tasks.reopen(id)
+        assertEquals(listOf(tasks.getTask(id)!!), scheduler.synced)
+        tasks.reopen(999)
+        assertEquals(1, scheduler.synced.size)
+    }
+
+    // Deleting
+
+    @Test
+    fun `delete removes the task and its steps and cancels its reminder`() = runTest {
+        val id = add("Renew passport", time = LocalTime.of(9, 0))
+        tasks.addStep(id, "Get new photos")
+        tasks.delete(id)
+        assertNull(tasks.getTask(id))
+        assertNull(tasks.observeTask(id).now())
+        assertEquals(listOf(id), scheduler.cancelled)
+    }
+
+    @Test
+    fun `clear done removes only the finished tasks of that list`() = runTest {
+        val work = lists.create("Work")
+        val home = lists.create("Home")
+        val doneWork = add("Done at work", listId = work)
+        tasks.addStep(doneWork, "A step")
+        add("Open at work", listId = work)
+        val doneHome = add("Done at home", listId = home)
+        tasks.complete(doneWork)
+        tasks.complete(doneHome)
+
+        tasks.clearDone(work)
+        assertEquals(listOf("Open at work"), tasks.observeList(work).now().map { it.task.title })
+        assertEquals(listOf("Done at home"), tasks.observeList(home).now().map { it.task.title })
+        assertNull(tasks.observeTask(doneWork).now())
+        assertEquals(listOf(doneWork), scheduler.cancelled)
+    }
+
+    // Steps, notes and rows
+
+    @Test
+    fun `steps are appended in order, trimmed, edited and deleted`() = runTest {
+        val id = add("Renew passport")
+        val photos = tasks.addStep(id, "  Get new photos ")
+        val form = tasks.addStep(id, "Fill in the form")
+        val fee = tasks.addStep(id, "Pay the fee")
+        assertRejected { tasks.addStep(id, " ") }
+
+        tasks.updateStep(Step(id = form, taskId = id, title = " Fill in the long form ", done = true))
+        tasks.deleteStep(photos)
+
+        val detail = tasks.observeTask(id).now()!!
+        assertEquals(listOf(form, fee), detail.steps.map { it.id })
+        assertEquals(listOf("Fill in the long form", "Pay the fee"), detail.steps.map { it.title })
+        assertEquals(listOf(true, false), detail.steps.map { it.done })
+        assertTrue(detail.steps[0].position < detail.steps[1].position)
+
+        val row = tasks.observeOpenForDay(today, today).now().single()
+        assertEquals(1, row.stepsDone)
+        assertEquals(2, row.stepsTotal)
+    }
+
+    @Test
+    fun `a step for a task that does not exist is refused`() = runTest {
+        assertRejected { tasks.addStep(999, "Nowhere") }
+    }
+
+    @Test
+    fun `notes are saved and read back`() = runTest {
+        val id = add("Renew passport")
+        val notes = "Old passport expires in March.\nBring the \"old\" one — and 2 photos."
+        tasks.update(tasks.getTask(id)!!.copy(notes = notes))
+        assertEquals(notes, tasks.observeTask(id).now()!!.task.notes)
+    }
+
+    @Test
+    fun `rows carry their list's name`() = runTest {
+        val work = lists.create("Work")
+        add("At work", listId = work)
+        add("In the inbox")
+        val rows = tasks.observeOpenForDay(today, today).now().associateBy { it.task.title }
+        assertEquals("Work", rows.getValue("At work").listName)
+        assertFalse(rows.getValue("At work").listIsInbox)
+        assertEquals(TaskList.INBOX_NAME, rows.getValue("In the inbox").listName)
+        assertTrue(rows.getValue("In the inbox").listIsInbox)
+    }
+
+    @Test
+    fun `a list holds all its tasks and splits into the three sections`() = runTest {
+        val home = lists.create("Home")
+        add("Some day", day = null, listId = home)
+        add("Later", today.plusDays(2), listId = home)
+        add("Now", today, LocalTime.of(8, 0), listId = home)
+        val done = add("Finished", listId = home)
+        tasks.complete(done)
+        add("Elsewhere")
+
+        val sections = ListSections.of(tasks.observeList(home).now())
+        assertEquals(listOf("Some day"), sections.noDay.map { it.task.title })
+        assertEquals(listOf("Now", "Later"), sections.scheduled.map { it.task.title })
+        assertEquals(listOf("Finished"), sections.done.map { it.task.title })
+    }
+
+    @Test
+    fun `tasks with reminders are the unfinished ones with a day and a time`() = runTest {
+        add("Timed", time = LocalTime.of(14, 55))
+        add("Untimed")
+        add("No day", day = null, time = LocalTime.of(7, 0))
+        tasks.complete(add("Finished timed", time = LocalTime.of(9, 0)))
+        add("Carried timed", today.minusDays(2), LocalTime.of(9, 0))
+        assertEquals(setOf("Timed", "Carried timed"), tasks.openTasksWithReminder().map { it.title }.toSet())
+    }
+
+    // Live updates
+
+    @Test
+    fun `day screens update after every write`() = runTest {
+        assertUpdates(
+            tasks.observeOpenForDay(today, today),
+            before = { it.isEmpty() },
+            after = { rows -> rows.map { it.task.title } == listOf("Buy stamps") },
+        ) { add("Buy stamps") }
+
+        val id = tasks.observeOpenForDay(today, today).now().single().task.id
+        assertUpdates(
+            tasks.observeDoneForDay(today, today),
+            before = { it.isEmpty() },
+            after = { rows -> rows.map { it.task.id } == listOf(id) },
+        ) { tasks.complete(id) }
+    }
+
+    @Test
+    fun `the detail sheet updates when a step changes`() = runTest {
+        val id = add("Renew passport")
+        assertUpdates(
+            tasks.observeTask(id),
+            before = { it!!.steps.isEmpty() },
+            after = { it!!.steps.map { step -> step.title } == listOf("Pay the fee") },
+        ) { tasks.addStep(id, "Pay the fee") }
+    }
+}

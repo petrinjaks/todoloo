@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window is painted in the housing colour before the first frame, so the app
+         opens without a white flash. Always light: there is no values-night variant.
+         System bar icons are set to dark in MainActivity. -->
+    <style name="Base.Theme.Todoloo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dial_housing</item>
+        <item name="android:colorBackground">@color/dial_housing</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Theme.Todoloo" parent="Base.Theme.Todoloo" />
+</resources>

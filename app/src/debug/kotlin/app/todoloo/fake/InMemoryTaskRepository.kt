@@ -1,0 +1,203 @@
+package app.todoloo.fake
+
+import app.todoloo.domain.Completion
+import app.todoloo.domain.DayRules
+import app.todoloo.domain.NewTask
+import app.todoloo.domain.Recurrence
+import app.todoloo.domain.ReminderScheduler
+import app.todoloo.domain.Step
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskDetail
+import app.todoloo.domain.TaskList
+import app.todoloo.domain.TaskRepository
+import app.todoloo.domain.TaskRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.time.Clock
+import java.time.LocalDate
+
+/** [TaskRepository] over an [InMemoryStore]. Follows the same contract as the real one. */
+class InMemoryTaskRepository(
+    private val store: InMemoryStore,
+    private val clock: Clock,
+    private val scheduler: ReminderScheduler,
+) : TaskRepository {
+
+    private fun MemoryState.row(task: Task): TaskRow {
+        val list = lists.firstOrNull { it.id == task.listId }
+        val own = steps.filter { it.taskId == task.id }
+        return TaskRow(
+            task = task,
+            listName = list?.name ?: TaskList.INBOX_NAME,
+            listIsInbox = list?.isInbox ?: true,
+            stepsDone = own.count { it.done },
+            stepsTotal = own.size,
+        )
+    }
+
+    override fun observeOpenForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> =
+        store.state.map { s ->
+            s.tasks.filter { DayRules.showsOn(it, day, today) }
+                .sortedWith(DayRules.dayOrder)
+                .map { s.row(it) }
+        }.distinctUntilChanged()
+
+    override fun observeDoneForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> =
+        store.state.map { s ->
+            s.tasks.filter { task ->
+                val finishedAt = task.completedAt ?: return@filter false
+                if (day == today) {
+                    finishedAt.atZone(clock.zone).toLocalDate() == today
+                } else {
+                    task.day == day
+                }
+            }
+                .sortedWith(compareByDescending<Task> { it.completedAt }.thenByDescending { it.id })
+                .map { s.row(it) }
+        }.distinctUntilChanged()
+
+    override fun observeList(listId: Long): Flow<List<TaskRow>> =
+        store.state.map { s -> s.tasks.filter { it.listId == listId }.map { s.row(it) } }
+            .distinctUntilChanged()
+
+    override fun observeTask(taskId: Long): Flow<TaskDetail?> =
+        store.state.map { s ->
+            s.tasks.firstOrNull { it.id == taskId }?.let { task ->
+                TaskDetail(task, s.steps.filter { it.taskId == taskId }.sortedBy { it.position })
+            }
+        }.distinctUntilChanged()
+
+    override suspend fun getTask(taskId: Long): Task? =
+        store.state.value.tasks.firstOrNull { it.id == taskId }
+
+    override suspend fun openTasksWithReminder(): List<Task> =
+        store.state.value.tasks.filter { !it.isDone && it.day != null && it.reminderTime != null }
+
+    override suspend fun add(draft: NewTask): Long {
+        val task = store.mutate { s ->
+            val listId = if (s.lists.any { it.id == draft.listId }) draft.listId else TaskList.INBOX_ID
+            val created = Task(
+                id = nextId(),
+                title = draft.title,
+                listId = listId,
+                day = draft.day,
+                reminderTime = draft.reminderTime,
+                createdAt = clock.instant(),
+            ).normalised()
+            s.copy(tasks = s.tasks + created) to created
+        }
+        scheduler.sync(task)
+        return task.id
+    }
+
+    override suspend fun update(task: Task) {
+        val saved = store.mutate { s ->
+            val stored = s.tasks.firstOrNull { it.id == task.id } ?: return@mutate s to null
+            val listId = if (s.lists.any { it.id == task.listId }) task.listId else TaskList.INBOX_ID
+            val next = task.copy(listId = listId, createdAt = stored.createdAt, completedAt = stored.completedAt).normalised()
+            s.copy(tasks = s.tasks.map { if (it.id == next.id) next else it }) to next
+        }
+        saved?.let(scheduler::sync)
+    }
+
+    override suspend fun complete(taskId: Long): Completion? {
+        val now = clock.instant()
+        val today = LocalDate.now(clock)
+        val (completion, touched) = store.mutate { s ->
+            val task = s.tasks.firstOrNull { it.id == taskId && !it.isDone }
+                ?: return@mutate s to (null to emptyList<Task>())
+            val finished = task.copy(completedAt = now)
+            var tasks = s.tasks.map { if (it.id == taskId) finished else it }
+            var steps = s.steps
+            var next: Task? = null
+
+            val rule = task.repeatRule
+            val day = task.day
+            if (rule != null && day != null) {
+                val nextDay = Recurrence.next(rule, day, today)
+                val alreadyThere = tasks.any {
+                    !it.isDone && it.title == task.title && it.listId == task.listId &&
+                        it.repeatRule == rule && it.day == nextDay
+                }
+                if (!alreadyThere) {
+                    val created = task.copy(id = nextId(), day = nextDay, createdAt = now, completedAt = null)
+                    next = created
+                    tasks = tasks + created
+                    steps = steps + s.steps.filter { it.taskId == taskId }
+                        .map { it.copy(id = nextId(), taskId = created.id, done = false) }
+                }
+            }
+            s.copy(tasks = tasks, steps = steps) to (Completion(taskId, next?.id) to listOfNotNull(finished, next))
+        }
+        touched.forEach(scheduler::sync)
+        return completion
+    }
+
+    override suspend fun undoComplete(completion: Completion) {
+        val reopened = store.mutate { s ->
+            val nextId = completion.nextTaskId
+            val tasks = s.tasks
+                .filter { it.id != nextId }
+                .map { if (it.id == completion.taskId) it.copy(completedAt = null) else it }
+            val steps = s.steps.filter { it.taskId != nextId }
+            s.copy(tasks = tasks, steps = steps) to tasks.firstOrNull { it.id == completion.taskId }
+        }
+        completion.nextTaskId?.let(scheduler::cancel)
+        reopened?.let(scheduler::sync)
+    }
+
+    override suspend fun reopen(taskId: Long) {
+        val reopened = store.mutate { s ->
+            val tasks = s.tasks.map { if (it.id == taskId) it.copy(completedAt = null) else it }
+            s.copy(tasks = tasks) to tasks.firstOrNull { it.id == taskId }
+        }
+        reopened?.let(scheduler::sync)
+    }
+
+    override suspend fun delete(taskId: Long) {
+        store.mutate { s ->
+            s.copy(
+                tasks = s.tasks.filter { it.id != taskId },
+                steps = s.steps.filter { it.taskId != taskId },
+            ) to Unit
+        }
+        scheduler.cancel(taskId)
+    }
+
+    override suspend fun clearDone(listId: Long) {
+        val removed = store.mutate { s ->
+            val removed = s.tasks.filter { it.listId == listId && it.isDone }.map { it.id }.toSet()
+            s.copy(
+                tasks = s.tasks.filter { it.id !in removed },
+                steps = s.steps.filter { it.taskId !in removed },
+            ) to removed
+        }
+        removed.forEach(scheduler::cancel)
+    }
+
+    override suspend fun addStep(taskId: Long, title: String): Long {
+        val clean = title.trim()
+        require(clean.isNotEmpty()) { "A step needs a title" }
+        return store.mutate { s ->
+            require(s.tasks.any { it.id == taskId }) { "There is no task $taskId" }
+            val position = (s.steps.filter { it.taskId == taskId }.maxOfOrNull { it.position } ?: -1) + 1
+            val step = Step(id = nextId(), taskId = taskId, title = clean, position = position)
+            s.copy(steps = s.steps + step) to step.id
+        }
+    }
+
+    override suspend fun updateStep(step: Step) {
+        val clean = step.title.trim()
+        require(clean.isNotEmpty()) { "A step needs a title" }
+        store.mutate { s ->
+            s.copy(
+                steps = s.steps.map { if (it.id == step.id) it.copy(title = clean, done = step.done) else it },
+            ) to Unit
+        }
+    }
+
+    override suspend fun deleteStep(stepId: Long) {
+        store.mutate { s -> s.copy(steps = s.steps.filter { it.id != stepId }) to Unit }
+    }
+}

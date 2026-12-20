@@ -1,0 +1,243 @@
+package app.todoloo.ui.list
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.todoloo.AppContainer
+import app.todoloo.domain.SettingsRepository
+import app.todoloo.ui.common.NOTICE_MILLIS
+import app.todoloo.ui.common.TimedValue
+import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.DialMotion
+import app.todoloo.ui.day.UndoUi
+import app.todoloo.ui.quickadd.DayOption
+import app.todoloo.ui.quickadd.QuickAddController
+import app.todoloo.ui.quickadd.QuickAddUiState
+import app.todoloo.ui.quickadd.TimeOption
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
+
+/** What a list screen can ask for. [ListViewModel] does it; previews pass a no-op. */
+interface ListActions {
+    /**
+     * Finishes the task after [holdMillis], during which its row is drawn finished (see
+     * [ListViewModel.finishing]). The wait happens in the view model, so leaving the screen
+     * or turning the phone in the meantime does not lose the finish.
+     */
+    fun complete(taskId: Long, holdMillis: Long = 0L)
+    fun undo()
+    fun reopen(taskId: Long)
+
+    /** Swipe: the task goes to tomorrow, whether it had a day or not. */
+    fun moveToTomorrow(taskId: Long)
+    fun toggleDone()
+
+    /** Renames the list; a blank name is ignored. */
+    fun rename(name: String)
+
+    /** Deletes the list; its tasks move to the Inbox. */
+    fun deleteList()
+
+    /** Deletes the finished tasks of this list. */
+    fun clearDone()
+
+    fun setQuickAddText(text: String)
+    fun chooseDayOption(option: DayOption)
+    fun chooseTimeOption(option: TimeOption)
+    fun pickQuickAddDay(day: LocalDate)
+    fun pickQuickAddTime(time: LocalTime)
+
+    /** Whether the quick-add draft has a reminder that will ring (it is still ahead). */
+    fun quickAddReminderCanRing(): Boolean
+
+    /** Adds the quick-add draft; false when the text was blank. */
+    fun submitQuickAdd(): Boolean
+
+    /** The input lost focus: the draft goes back to no day and no reminder. */
+    fun resetQuickAdd()
+
+    /** Where the time picker starts: the next full hour. */
+    fun suggestedTime(): LocalTime
+}
+
+/**
+ * State and actions of one list's screen: its three sections, the undo bar, and the
+ * quick-add bar, which adds to this list with no day unless one is chosen.
+ *
+ * One of these lives in the activity's store per list that was opened. Its database flows
+ * run only while the list's screen collects them (and a few seconds after, to ride out a
+ * rotation); writes still finish after the screen is gone.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ListViewModel(
+    private val container: AppContainer,
+    val listId: Long,
+) : ViewModel(), ListActions {
+
+    private val tasks = container.tasks
+    private val todayFlow = container.today.today
+    private val doneExpanded = MutableStateFlow(false)
+
+    private val list = container.lists.observeLists()
+        .map { all -> all.firstOrNull { it.list.id == listId }?.list }
+        .distinctUntilChanged()
+
+    val state: StateFlow<ListUiState> =
+        combine(list, tasks.observeList(listId), todayFlow, doneExpanded) { list, rows, today, expanded ->
+            ListUiState.build(list, rows, today, expanded, listId)
+        }.stateIn(viewModelScope, WHILE_SHOWN, ListUiState.loading(listId))
+
+    private val _undo = TimedValue<UndoUi>(viewModelScope, DialMotion.UNDO_MILLIS)
+
+    /** The undo bar, while it shows. */
+    val undo: StateFlow<UndoUi?> = _undo.value
+
+    private val _notice = TimedValue<String>(viewModelScope, NOTICE_MILLIS)
+
+    /** "Added to Sun 20" after a task was given a day, since it then also lives on that day. */
+    val notice: StateFlow<String?> = _notice.value
+
+    private val quickAdd = QuickAddController(
+        scope = viewModelScope,
+        tasks = tasks,
+        listId = listId,
+        defaultDay = null,
+        allowNoDay = true,
+        today = { todayFlow.value },
+        clock = container.clock,
+        onAdded = { task -> task.day?.let { _notice.show(Words.addedTo(it, todayFlow.value)) } },
+    )
+
+    val quickAddState: StateFlow<QuickAddUiState> =
+        combine(quickAdd.draft, todayFlow, container.settings.observePresetTimes()) { draft, today, times ->
+            QuickAddUiState.build(draft, today, times, allowNoDay = true, reminderPassed = quickAdd.reminderPassed(draft))
+        }.stateIn(
+            viewModelScope,
+            // The last value is kept: the draft lives here, and the input starts from its text.
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            QuickAddUiState.build(
+                quickAdd.draft.value,
+                todayFlow.value,
+                SettingsRepository.DEFAULT_PRESET_TIMES,
+                allowNoDay = true,
+            ),
+        )
+
+    private val _finishing = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Rows that were just ticked: drawn finished while they wait to move to Done. */
+    val finishing: StateFlow<Set<Long>> = _finishing.asStateFlow()
+
+    override fun complete(taskId: Long, holdMillis: Long) {
+        if (taskId in _finishing.value) return
+        val title = (state.value.noDay + state.value.scheduled).firstOrNull { it.model.id == taskId }?.model?.title
+        _finishing.update { it + taskId }
+        viewModelScope.launch {
+            try {
+                if (holdMillis > 0) delay(holdMillis)
+                val completion = tasks.complete(taskId) ?: return@launch
+                _undo.show(UndoUi(if (title != null) "Finished: $title" else "Finished", completion))
+                // Drawn finished until the row has left the open tasks, so it never flickers back.
+                withTimeoutOrNull(SETTLE_MILLIS) {
+                    state.first { s -> (s.noDay + s.scheduled).none { it.model.id == taskId } }
+                }
+            } finally {
+                _finishing.update { it - taskId }
+            }
+        }
+    }
+
+    override fun undo() {
+        val current = undo.value ?: return
+        _undo.clear()
+        viewModelScope.launch { tasks.undoComplete(current.completion) }
+    }
+
+    override fun reopen(taskId: Long) {
+        viewModelScope.launch { tasks.reopen(taskId) }
+    }
+
+    override fun moveToTomorrow(taskId: Long) {
+        val tomorrow = todayFlow.value.plusDays(1)
+        viewModelScope.launch {
+            val task = tasks.getTask(taskId) ?: return@launch
+            tasks.update(task.copy(day = tomorrow))
+        }
+    }
+
+    override fun toggleDone() {
+        doneExpanded.value = !doneExpanded.value
+    }
+
+    override fun rename(name: String) {
+        if (name.isBlank() || state.value.isInbox) return
+        viewModelScope.launch { container.lists.rename(listId, name) }
+    }
+
+    override fun deleteList() {
+        if (state.value.isInbox) return
+        viewModelScope.launch { container.lists.delete(listId) }
+    }
+
+    override fun clearDone() {
+        doneExpanded.value = false
+        viewModelScope.launch { tasks.clearDone(listId) }
+    }
+
+    override fun setQuickAddText(text: String) = quickAdd.setText(text)
+
+    override fun chooseDayOption(option: DayOption) {
+        when (option) {
+            is DayOption.On -> quickAdd.chooseDay(option.day)
+            DayOption.NoDay -> quickAdd.chooseDay(null)
+            DayOption.Pick -> Unit // The screen opens the calendar.
+        }
+    }
+
+    override fun chooseTimeOption(option: TimeOption) {
+        when (option) {
+            is TimeOption.At -> quickAdd.chooseTime(option.time)
+            TimeOption.None -> quickAdd.chooseTime(null)
+            TimeOption.Pick -> Unit // The screen opens the time picker.
+        }
+    }
+
+    override fun pickQuickAddDay(day: LocalDate) = quickAdd.chooseDay(day)
+
+    override fun pickQuickAddTime(time: LocalTime) = quickAdd.chooseTime(time)
+
+    override fun quickAddReminderCanRing(): Boolean = quickAdd.reminderCanRing()
+
+    override fun submitQuickAdd(): Boolean = quickAdd.submit()
+
+    override fun resetQuickAdd() = quickAdd.reset()
+
+    override fun suggestedTime(): LocalTime =
+        LocalTime.now(container.clock).plusHours(1).truncatedTo(ChronoUnit.HOURS)
+
+    private companion object {
+        /** How long a finished row may wait for the repository before it is drawn as stored. */
+        const val SETTLE_MILLIS = 2_000L
+
+        /**
+         * Collect while the screen does, and a little longer to ride out a rotation. The
+         * cached state is dropped when collection stops, so a later visit never starts
+         * from stale data.
+         */
+        val WHILE_SHOWN = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0)
+    }
+}

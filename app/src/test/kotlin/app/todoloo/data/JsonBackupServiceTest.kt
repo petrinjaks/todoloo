@@ -1,0 +1,358 @@
+package app.todoloo.data
+
+import androidx.test.core.app.ApplicationProvider
+import app.todoloo.domain.BackupException
+import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.NewTask
+import app.todoloo.domain.RepeatKind
+import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.Step
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskList
+import app.todoloo.domain.TestClock
+import app.todoloo.fake.RecordingReminderScheduler
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+
+@RunWith(RobolectricTestRunner::class)
+class JsonBackupServiceTest {
+
+    private val today: LocalDate = LocalDate.of(2026, 12, 19)
+    private val clock = TestClock(today.atTime(10, 0).toInstant(ZoneOffset.UTC))
+    private val opened = mutableListOf<DataModule>()
+
+    private fun newModule(scheduler: RecordingReminderScheduler = RecordingReminderScheduler()): DataModule =
+        DataModule.inMemory(ApplicationProvider.getApplicationContext(), clock, scheduler).also { opened += it }
+
+    @After
+    fun closeDatabases() {
+        opened.forEach { it.database.close() }
+    }
+
+    /** Everything a backup must carry, read straight from the tables. */
+    private data class Snapshot(
+        val lists: List<TaskList>,
+        val tasks: List<Task>,
+        val steps: List<Step>,
+        val presets: List<LocalTime>,
+    )
+
+    private suspend fun DataModule.snapshot() = Snapshot(
+        lists = database.lists().all().map { it.toDomain() },
+        tasks = database.tasks().all().map { it.toDomain() }.sortedBy { it.id },
+        steps = database.steps().all().map { it.toDomain() }.sortedBy { it.id },
+        presets = settings.observePresetTimes().first(),
+    )
+
+    /** Lists, tasks in every state, every repeat rule, steps, notes and changed presets. */
+    private suspend fun DataModule.fill() {
+        val work = lists.create("Work")
+        val home = lists.create("Home")
+        lists.rename(home, "Home and garden")
+        val gone = lists.create("Gone")
+        lists.delete(gone)
+
+        fun later() = clock.advanceSeconds(61)
+        later()
+        tasks.add(NewTask("Some day", listId = home))
+        later()
+        tasks.add(NewTask("Plain today", listId = work, day = today))
+        later()
+        val timed = tasks.add(NewTask("Timed", day = today.plusDays(1), reminderTime = LocalTime.of(14, 55)))
+        tasks.update(tasks.getTask(timed)!!.copy(notes = "Line one\nLine \"two\" â€” with Ã¼nÃ¯code âœ“"))
+        tasks.addStep(timed, "First step")
+        val second = tasks.addStep(timed, "Second step")
+        tasks.updateStep(Step(second, timed, "Second step", done = true))
+        later()
+        val carried = tasks.add(NewTask("Carried", day = today.minusDays(3), reminderTime = LocalTime.of(8, 5)))
+        later()
+        val finished = tasks.add(NewTask("Finished", listId = work, day = today))
+        tasks.addStep(finished, "Done step")
+        tasks.complete(finished)
+        for (kind in RepeatKind.entries - RepeatKind.NEVER) {
+            later()
+            val id = tasks.add(NewTask("Repeats ${kind.label}", listId = home, day = today, reminderTime = LocalTime.of(7, 0)))
+            tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.of(kind, today, everyDays = 4)))
+        }
+        later()
+        // Completing a recurring task leaves a finished one and a fresh occurrence with steps.
+        val weekly = tasks.add(NewTask("Weekly review", day = today))
+        tasks.update(tasks.getTask(weekly)!!.copy(repeatRule = RepeatRule.Weekly(today.dayOfWeek)))
+        tasks.addStep(weekly, "Look back")
+        tasks.complete(weekly)
+        tasks.reopen(carried)
+        settings.setPresetTime(0, LocalTime.of(6, 30))
+        settings.setPresetTime(2, LocalTime.of(21, 0))
+    }
+
+    private suspend fun DataModule.exportText(): String {
+        val out = ByteArrayOutputStream()
+        backup.exportTo(out)
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private suspend fun DataModule.importText(text: String): BackupSummary =
+        backup.importFrom(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
+
+    @Test
+    fun `export then import into an empty database restores everything field by field`() = runBlocking {
+        val source = newModule()
+        source.fill()
+        val original = source.snapshot()
+        val text = source.exportText()
+
+        val scheduler = RecordingReminderScheduler()
+        val target = newModule(scheduler)
+        val summary = target.importText(text)
+
+        assertEquals(original, target.snapshot())
+        val reminders = original.tasks.count { !it.isDone && it.day != null && it.reminderTime != null }
+        assertEquals(BackupSummary(original.lists.size, original.tasks.size, original.steps.size, reminders), summary)
+        assertEquals(1, scheduler.rescheduleAllCalls)
+        // The restored database keeps working: new rows do not collide with restored ids.
+        val added = target.tasks.add(NewTask("After the import", day = today))
+        assertTrue(added > original.tasks.maxOf { it.id })
+    }
+
+    @Test
+    fun `the file is readable JSON with a marker, a schema version and plain values`() = runBlocking {
+        val source = newModule()
+        val id = source.tasks.add(NewTask("Dentist", day = today, reminderTime = LocalTime.of(14, 55)))
+        source.tasks.update(source.tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Monthly(19)))
+        val text = source.exportText()
+
+        assertTrue("pretty-printed", text.contains("\n    \"format\""))
+        val root = Json.parseToJsonElement(text).jsonObject
+        assertEquals(JsonBackupService.FORMAT_MARKER, root.getValue("format").jsonPrimitive.content)
+        assertEquals(1, root.getValue("schemaVersion").jsonPrimitive.int)
+        assertEquals(listOf("07:00", "14:55", "19:00"), root.getValue("presetTimes").jsonArray.map { it.jsonPrimitive.content })
+        val task = root.getValue("tasks").jsonArray.single().jsonObject
+        assertEquals("2026-12-19", task.getValue("day").jsonPrimitive.content)
+        assertEquals("14:55", task.getValue("reminderTime").jsonPrimitive.content)
+        assertEquals("MONTHLY:19", task.getValue("repeatRule").jsonPrimitive.content)
+        assertEquals("2026-12-19T10:00:00Z", task.getValue("createdAt").jsonPrimitive.content)
+        val inbox = root.getValue("lists").jsonArray.single().jsonObject
+        assertEquals(TaskList.INBOX_ID.toInt(), inbox.getValue("id").jsonPrimitive.int)
+    }
+
+    @Test
+    fun `import over existing data replaces it and cancels the replaced reminders`() = runBlocking {
+        val source = newModule()
+        source.lists.create("From the backup")
+        source.tasks.add(NewTask("From the backup", day = today))
+        val text = source.exportText()
+
+        val scheduler = RecordingReminderScheduler()
+        val target = newModule(scheduler)
+        target.fill()
+        val replacedReminders = target.tasks.openTasksWithReminder().map { it.id }.toSet()
+        scheduler.cancelled.clear()
+        target.importText(text)
+
+        assertEquals(source.snapshot(), target.snapshot())
+        assertEquals(replacedReminders, scheduler.cancelled.toSet())
+        assertEquals(1, scheduler.rescheduleAllCalls)
+    }
+
+    @Test
+    fun `a file with unknown extra fields imports`() = runBlocking {
+        val text = file(
+            extra = """"exportedBy": "a later version", "themes": [1, 2],""",
+            lists = """[{"id": 1, "name": "Inbox", "position": 0, "isInbox": true, "colour": "yellow"}]""",
+            tasks = """[{"id": 7, "title": "Hello", "listId": 1, "day": "2026-12-20", "reminderTime": "07:30",
+                "repeatRule": null, "createdAt": "2026-12-19T09:00:00Z", "completedAt": null, "priority": 3}]""",
+            steps = """[{"id": 9, "taskId": 7, "title": "Wave", "done": true, "position": 0, "emoji": "x"}]""",
+        )
+        val target = newModule()
+        assertEquals(BackupSummary(lists = 1, tasks = 1, steps = 1, reminders = 1), target.importText(text))
+        val task = target.tasks.getTask(7)!!
+        assertEquals("Hello", task.title)
+        assertEquals(LocalDate.of(2026, 12, 20), task.day)
+        assertEquals(LocalTime.of(7, 30), task.reminderTime)
+        assertEquals(listOf(Step(9, 7, "Wave", done = true, position = 0)), target.tasks.observeTask(7).first()!!.steps)
+    }
+
+    @Test
+    fun `bad files are rejected with a plain message and change nothing`() = runBlocking {
+        val inbox = """{"id": 1, "name": "Inbox", "position": 0, "isInbox": true}"""
+        fun task(fields: String) =
+            """[{"id": 7, "title": "Hello", "listId": 1, "createdAt": "2026-12-19T09:00:00Z" $fields}]"""
+
+        val badFiles = mapOf(
+            "empty" to "",
+            "not JSON" to "this is a shopping list",
+            "a JSON array" to "[1, 2, 3]",
+            "no marker" to file(format = null),
+            "wrong marker" to file(format = "\"other-app-backup\""),
+            "newer schema" to file(version = "2"),
+            "no schema version" to file(version = null),
+            "text schema version" to file(version = "\"1\""),
+            "no Inbox" to file(lists = """[{"id": 2, "name": "Work", "position": 1, "isInbox": false}]"""),
+            "Inbox with the wrong id" to file(lists = """[{"id": 5, "name": "Inbox", "position": 0, "isInbox": true}]"""),
+            "two lists with one id" to file(lists = "[$inbox, $inbox]"),
+            "task in a missing list" to file(tasks = """[{"id": 7, "title": "Hello", "listId": 3, "createdAt": "2026-12-19T09:00:00Z"}]"""),
+            "step of a missing task" to file(steps = """[{"id": 9, "taskId": 70, "title": "Wave", "position": 0}]"""),
+            "unreadable repeat rule" to file(tasks = task(""", "day": "2026-12-19", "repeatRule": "FORTNIGHTLY"""")),
+            "unreadable day" to file(tasks = task(""", "day": "19/12/2026"""")),
+            "unreadable time" to file(tasks = task(""", "day": "2026-12-19", "reminderTime": "7pm"""")),
+            "unreadable instant" to file(tasks = """[{"id": 7, "title": "Hello", "listId": 1, "createdAt": "yesterday"}]"""),
+            "blank title" to file(tasks = """[{"id": 7, "title": "  ", "listId": 1, "createdAt": "2026-12-19T09:00:00Z"}]"""),
+            "missing title" to file(tasks = """[{"id": 7, "listId": 1, "createdAt": "2026-12-19T09:00:00Z"}]"""),
+            "number where text belongs" to file(tasks = """[{"id": 7, "title": 5, "listId": 1, "createdAt": 0}]"""),
+            "two preset times" to file(presets = """["07:00", "19:00"]"""),
+            "no lists" to file(lists = null),
+        )
+
+        val scheduler = RecordingReminderScheduler()
+        val target = newModule(scheduler)
+        target.fill()
+        val before = target.snapshot()
+        scheduler.cancelled.clear()
+
+        for ((name, text) in badFiles) {
+            try {
+                target.importText(text)
+                fail("$name was accepted")
+            } catch (e: BackupException) {
+                val message = e.message.orEmpty()
+                assertTrue("$name: $message", message.startsWith("This ") && message.endsWith("."))
+            }
+            assertEquals(name, before, target.snapshot())
+        }
+        assertEquals(0, scheduler.rescheduleAllCalls)
+        assertTrue(scheduler.cancelled.isEmpty())
+    }
+
+    @Test
+    fun `a newer backup says to update the app`() = runBlocking {
+        try {
+            newModule().importText(file(version = "2"))
+            fail("accepted")
+        } catch (e: BackupException) {
+            assertEquals("This backup was made by a newer version of Todoloo. Update the app, then import it again.", e.message)
+        }
+    }
+
+    private suspend fun DataModule.inspectText(text: String): BackupSummary =
+        backup.inspect(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
+
+    private suspend fun DataModule.inspectMessage(text: String): String = try {
+        inspectText(text)
+        fail("accepted")
+        ""
+    } catch (e: BackupException) {
+        e.message.orEmpty()
+    }
+
+    @Test
+    fun `inspect tells what a good file holds and changes nothing`() = runBlocking {
+        val source = newModule()
+        source.fill()
+        val text = source.exportText()
+        val original = source.snapshot()
+
+        val scheduler = RecordingReminderScheduler()
+        val target = newModule(scheduler)
+        target.tasks.add(NewTask("Already here", day = today, reminderTime = LocalTime.of(18, 0)))
+        val before = target.snapshot()
+        scheduler.synced.clear()
+        scheduler.cancelled.clear()
+
+        val summary = target.inspectText(text)
+
+        val reminders = original.tasks.count { !it.isDone && it.day != null && it.reminderTime != null }
+        assertTrue("the sample has reminders to count", reminders > 0)
+        assertEquals(BackupSummary(original.lists.size, original.tasks.size, original.steps.size, reminders), summary)
+        assertEquals("nothing written", before, target.snapshot())
+        assertTrue("no reminder touched", scheduler.synced.isEmpty() && scheduler.cancelled.isEmpty())
+        assertEquals(0, scheduler.rescheduleAllCalls)
+
+        assertEquals("export, inspect and import agree", summary, source.backup.exportTo(ByteArrayOutputStream()))
+        assertEquals(summary, target.importText(text))
+    }
+
+    @Test
+    fun `inspect refuses bad files with the same words as import`() = runBlocking {
+        val module = newModule()
+        val good = module.exportText()
+        val truncated = good.substring(0, good.length / 2)
+        val dangling = file(tasks = """[{"id": 7, "title": "Hello", "listId": 3, "createdAt": "2026-12-19T09:00:00Z"}]""")
+
+        assertEquals("This backup file is damaged and cannot be read.", module.inspectMessage(truncated))
+        assertEquals("This file is not a Todoloo backup.", module.inspectMessage("""{"name": "a shopping list", "items": [1, 2]}"""))
+        assertEquals("This backup is damaged: a task belongs to a list that is not in the file.", module.inspectMessage(dangling))
+        assertEquals(
+            "This backup was made by a newer version of Todoloo. Update the app, then import it again.",
+            module.inspectMessage(file(version = "2")),
+        )
+        for (text in listOf(truncated, dangling)) {
+            val imported = try {
+                module.importText(text)
+                "accepted"
+            } catch (e: BackupException) {
+                e.message
+            }
+            assertEquals(module.inspectMessage(text), imported)
+        }
+    }
+
+    @Test
+    fun `a truncated backup is called damaged, not something else`() = runBlocking {
+        val text = newModule().exportText()
+        try {
+            newModule().importText(text.dropLast(40))
+            fail("accepted")
+        } catch (e: BackupException) {
+            assertEquals("This backup file is damaged and cannot be read.", e.message)
+        }
+    }
+
+    @Test
+    fun `the suggested file name carries the date`() {
+        assertEquals("todoloo-backup-2026-12-19.json", newModule().backup.suggestedFileName(today))
+    }
+
+    /**
+     * A backup file built from parts. A null part is left out. Defaults make a valid file
+     * holding only the Inbox.
+     */
+    private fun file(
+        format: String? = "\"todoloo-backup\"",
+        version: String? = "1",
+        presets: String? = """["07:00", "14:55", "19:00"]""",
+        lists: String? = """[{"id": 1, "name": "Inbox", "position": 0, "isInbox": true}]""",
+        tasks: String? = "[]",
+        steps: String? = "[]",
+        extra: String = "",
+    ): String {
+        val parts = listOfNotNull(
+            format?.let { "\"format\": $it" },
+            version?.let { "\"schemaVersion\": $it" },
+            presets?.let { "\"presetTimes\": $it" },
+            lists?.let { "\"lists\": $it" },
+            tasks?.let { "\"tasks\": $it" },
+            steps?.let { "\"steps\": $it" },
+        )
+        val text = "{ $extra ${parts.joinToString(", ")} }"
+        check(Json.parseToJsonElement(text) is JsonObject) { "test file is not an object" }
+        return text
+    }
+}

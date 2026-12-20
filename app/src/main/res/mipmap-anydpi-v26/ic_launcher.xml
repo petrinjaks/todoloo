@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One yellow round key on the housing colour. No monochrome layer on purpose:
+     the icon must not pick up wallpaper-based colours. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/dial_housing" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

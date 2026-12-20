@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- As values/themes.xml, plus: the app is always light, so Android 10 and later must
+         not darken it by itself (Force Dark). Theme.Material.Light allows Force Dark. -->
+    <style name="Base.Theme.Todoloo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dial_housing</item>
+        <item name="android:colorBackground">@color/dial_housing</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

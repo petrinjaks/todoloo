@@ -1,0 +1,136 @@
+package app.todoloo.fake
+
+import app.todoloo.domain.BackupException
+import app.todoloo.domain.BackupService
+import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.ListRepository
+import app.todoloo.domain.ListSummary
+import app.todoloo.domain.ReminderHealth
+import app.todoloo.domain.ReminderScheduler
+import app.todoloo.domain.ReminderStatus
+import app.todoloo.domain.SettingsRepository
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskList
+import app.todoloo.domain.TodaySource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.io.InputStream
+import java.io.OutputStream
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** [ListRepository] over an [InMemoryStore]. */
+class InMemoryListRepository(private val store: InMemoryStore) : ListRepository {
+
+    private fun MemoryState.ordered(): List<TaskList> =
+        lists.sortedWith(compareByDescending<TaskList> { it.isInbox }.thenBy { it.position }.thenBy { it.id })
+
+    override fun observeLists(): Flow<List<ListSummary>> =
+        store.state.map { s ->
+            s.ordered().map { list ->
+                ListSummary(list, s.tasks.count { it.listId == list.id && !it.isDone })
+            }
+        }.distinctUntilChanged()
+
+    override suspend fun getLists(): List<TaskList> = store.state.value.ordered()
+
+    override suspend fun create(name: String): Long {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "A list needs a name" }
+        return store.mutate { s ->
+            val position = (s.lists.maxOfOrNull { it.position } ?: 0) + 1
+            val list = TaskList(id = nextId(), name = clean, position = position)
+            s.copy(lists = s.lists + list) to list.id
+        }
+    }
+
+    override suspend fun rename(listId: Long, name: String) {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "A list needs a name" }
+        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be renamed" }
+        store.mutate { s ->
+            s.copy(lists = s.lists.map { if (it.id == listId) it.copy(name = clean) else it }) to Unit
+        }
+    }
+
+    override suspend fun delete(listId: Long) {
+        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be deleted" }
+        store.mutate { s ->
+            s.copy(
+                lists = s.lists.filter { it.id != listId },
+                tasks = s.tasks.map { if (it.listId == listId) it.copy(listId = TaskList.INBOX_ID) else it },
+            ) to Unit
+        }
+    }
+}
+
+/** [SettingsRepository] over an [InMemoryStore]. */
+class InMemorySettingsRepository(private val store: InMemoryStore) : SettingsRepository {
+
+    override fun observePresetTimes(): Flow<List<LocalTime>> =
+        store.state.map { it.presetTimes }.distinctUntilChanged()
+
+    override suspend fun setPresetTime(index: Int, time: LocalTime) {
+        require(index in 0..2) { "There are three preset times" }
+        store.mutate { s ->
+            s.copy(presetTimes = s.presetTimes.toMutableList().also { it[index] = time }) to Unit
+        }
+    }
+}
+
+/** There is nothing to back up in memory. */
+class UnavailableBackupService : BackupService {
+    override suspend fun exportTo(output: OutputStream): BackupSummary =
+        throw BackupException("Backup is not available without the database.")
+
+    override suspend fun importFrom(input: InputStream): BackupSummary =
+        throw BackupException("Backup is not available without the database.")
+
+    override suspend fun inspect(input: InputStream): BackupSummary =
+        throw BackupException("Backup is not available without the database.")
+}
+
+/** A [ReminderScheduler] that sets no alarms and remembers what it was asked to do. */
+class RecordingReminderScheduler : ReminderScheduler {
+    val synced = mutableListOf<Task>()
+    val cancelled = mutableListOf<Long>()
+    var rescheduleAllCalls = 0
+        private set
+
+    override fun sync(task: Task) {
+        synced += task
+    }
+
+    override fun cancel(taskId: Long) {
+        cancelled += taskId
+    }
+
+    override suspend fun rescheduleAll() {
+        rescheduleAllCalls++
+    }
+}
+
+class FixedReminderHealth(
+    var current: ReminderStatus = ReminderStatus(
+        notificationsAllowed = true,
+        exactAlarmsAllowed = true,
+        batteryUnrestricted = true,
+    ),
+) : ReminderHealth {
+    override fun status(): ReminderStatus = current
+}
+
+/** A [TodaySource] that only changes when told to. For previews and tests. */
+class FixedTodaySource(day: LocalDate) : TodaySource {
+    private val state = MutableStateFlow(day)
+    override val today: StateFlow<LocalDate> = state
+
+    override fun refresh() = Unit
+
+    fun set(day: LocalDate) {
+        state.value = day
+    }
+}
