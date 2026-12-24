@@ -143,27 +143,61 @@ class DialCalendarTest {
 
     @Test
     fun `the Tab key goes through the days in view and on to Cancel, and back to the month keys`() {
-        // Keys and days take the focus only while a keyboard is used.
-        closeActivity()
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        openCalendar()
-        controller.windowFocusChanged(true)
+        useKeyboard()
         tap("Next month")
         settle()
-        assertTrue(day("Next month")!!.config[SemanticsActions.RequestFocus].action!!())
+        focus("Next month")
 
-        val forward = List(32) { pressTab() }
+        val forward = List(32) { press(KeyEvent.KEYCODE_TAB) }
         assertEquals(listOf("Friday 1 January", "Sunday 31 January", "Cancel"), listOf(forward[0], forward[30], forward[31]))
-        val back = List(32) { pressTab(KeyEvent.META_SHIFT_ON) }
+        val back = List(32) { press(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON) }
         assertEquals(listOf("Sunday 31 January", "Friday 1 January", "Next month"), listOf(back[0], back[30], back[31]))
         assertNotNull(heading("January 2027"))
     }
 
-    /** Presses Tab and returns what has the focus then. */
-    private fun pressTab(meta: Int = 0): String? {
+    @Test
+    fun `the arrow keys go from the last week to Cancel and back, though the month before has a week more`() {
+        useKeyboard()
+        for (last in listOf("Monday 28 December", "Thursday 31 December")) {
+            focus(last)
+            assertEquals("Cancel", press(KeyEvent.KEYCODE_DPAD_DOWN))
+            assertEquals("Thursday 31 December", press(KeyEvent.KEYCODE_DPAD_UP))
+        }
+        assertEquals("Thursday 24 December, open tasks in Boat", press(KeyEvent.KEYCODE_DPAD_UP))
+        focus("Next month")
+        assertEquals("Sunday 6 December", press(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertNotNull(heading("December 2026"))
+    }
+
+    /** Opens the calendar again as with a keyboard: only then do keys and days take the focus. */
+    private fun useKeyboard() {
+        closeActivity()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        openCalendar()
+        controller.windowFocusChanged(true)
+        awaitNeighbours()
+    }
+
+    /** Waits until the months on either side are laid out. That comes a moment later, in real time. */
+    private fun awaitNeighbours() {
+        val giveUp = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (nodes().none { it.spoken() == "Monday 30 November" }) {
+            check(System.nanoTime() < giveUp) { "The month before December was not laid out" }
+            Thread.sleep(20)
+            settle()
+        }
+    }
+
+    private fun focus(spoken: String) {
+        assertTrue(day(spoken)!!.config[SemanticsActions.RequestFocus].action!!())
+        settle()
+    }
+
+    /** Presses a key of the keyboard and returns what has the focus then. */
+    private fun press(keyCode: Int, meta: Int = 0): String? {
         val now = SystemClock.uptimeMillis()
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            composeView.dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_TAB, 0, meta))
+            composeView.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, 0, meta))
         }
         settle()
         return nodes().singleOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }?.let { it.spoken() ?: it.text() }
@@ -178,7 +212,7 @@ class DialCalendarTest {
 
     @Test
     fun `TalkBack goes on from the last day of the month, instead of scrolling through all the months`() {
-        settle()
+        awaitNeighbours()
         val pager = nodes().single { SemanticsProperties.HorizontalScrollAxisRange in it.config }
         val info = checkNotNull(composeView.accessibilityNodeProvider.createAccessibilityNodeInfo(pager.id))
         assertFalse(info.isScrollable)

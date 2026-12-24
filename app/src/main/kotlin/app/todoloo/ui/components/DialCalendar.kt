@@ -94,9 +94,9 @@ fun DialCalendar(
         delay(OPENING_MILLIS)
         neighbours = 1
     }
-    val tabStops = remember { TabStops() }
+    val focusStops = remember { FocusStops() }
     Column(modifier.fillMaxWidth()) {
-        MonthHeader(pager, tabStops)
+        MonthHeader(pager, focusStops)
         Row(Modifier.fillMaxWidth()) {
             val monday = remember { LocalDate.ofEpochDay(0).with(TemporalAdjusters.nextOrSame(Formats.firstDayOfWeek)) }
             for (i in 0 until 7) {
@@ -117,7 +117,7 @@ fun DialCalendar(
             beyondViewportPageCount = neighbours,
             pageSpacing = 14.dp,
         ) { page ->
-            MonthDays(monthOf(page), today, selected, marks, numbers, onPick, tabStops)
+            MonthDays(monthOf(page), today, selected, marks, numbers, onPick, focusStops)
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
             Chip(
@@ -125,8 +125,12 @@ fun DialCalendar(
                 selected = false,
                 onClick = onCancel,
                 modifier = Modifier
-                    .focusRequester(tabStops.cancel)
-                    .focusProperties { previous = tabStops.day(monthOf(pager.currentPage).with(TemporalAdjusters.lastDayOfMonth())) },
+                    .focusRequester(focusStops.cancel)
+                    .focusProperties {
+                        val lastDay = focusStops.day(monthOf(pager.currentPage).with(TemporalAdjusters.lastDayOfMonth()))
+                        previous = lastDay
+                        up = lastDay
+                    },
                 surface = ChipSurface.Panel,
             )
         }
@@ -145,10 +149,10 @@ private fun pageOf(day: LocalDate): Int = day.getLong(ChronoField.PROLEPTIC_MONT
 private fun monthOf(page: Int): LocalDate = LocalDate.of(page / 12, page % 12 + 1, 1)
 
 /**
- * How the Tab key of a keyboard gets into and out of the month in view. Left to itself it
- * would go on through all the months and never come to "Cancel".
+ * How the Tab and arrow keys of a keyboard get into and out of the month in view. Left to
+ * themselves they would go on to the days of the months beside it instead of to "Cancel".
  */
-private class TabStops {
+private class FocusStops {
     val nextMonth = FocusRequester()
     val cancel = FocusRequester()
     private val days = HashMap<LocalDate, FocusRequester>()
@@ -159,7 +163,7 @@ private class TabStops {
 
 /** The month and year that [pager] shows, and the keys that move it by a month. */
 @Composable
-private fun MonthHeader(pager: PagerState, tabStops: TabStops) {
+private fun MonthHeader(pager: PagerState, focusStops: FocusStops) {
     val scope = rememberCoroutineScope()
     val reduce = rememberReduceMotion()
 
@@ -189,8 +193,8 @@ private fun MonthHeader(pager: PagerState, tabStops: TabStops) {
             KeyGlyph.Next, "Next month",
             onClick = { move(1) },
             modifier = Modifier
-                .focusRequester(tabStops.nextMonth)
-                .focusProperties { next = tabStops.day(monthOf(pager.currentPage)) },
+                .focusRequester(focusStops.nextMonth)
+                .focusProperties { next = focusStops.day(monthOf(pager.currentPage)) },
             fill = DialColors.Housing,
         )
     }
@@ -208,12 +212,13 @@ private fun MonthDays(
     marks: Map<LocalDate, DayMark>,
     numbers: List<TextLayoutResult>,
     onPick: (LocalDate) -> Unit,
-    tabStops: TabStops,
+    focusStops: FocusStops,
 ) {
     Column(Modifier.fillMaxWidth().height(WeekHeight * WEEKS)) {
         val last = first.with(TemporalAdjusters.lastDayOfMonth())
         var weekStart = first.with(TemporalAdjusters.previousOrSame(Formats.firstDayOfWeek))
         while (!weekStart.isAfter(last)) {
+            val isLastWeek = weekStart.plusWeeks(1).isAfter(last)
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0 until 7) {
                     val day = weekStart.plusDays(i.toLong())
@@ -226,9 +231,14 @@ private fun MonthDays(
                             mark = marks[day],
                             onClick = { onPick(day) },
                             modifier = Modifier.weight(1f),
-                            keyModifier = when (day) {
-                                first -> Modifier.focusRequester(tabStops.day(day)).focusProperties { previous = tabStops.nextMonth }
-                                last -> Modifier.focusRequester(tabStops.day(day)).focusProperties { next = tabStops.cancel }
+                            keyModifier = when {
+                                day == first ->
+                                    Modifier.focusRequester(focusStops.day(day)).focusProperties { previous = focusStops.nextMonth }
+                                day == last -> Modifier.focusRequester(focusStops.day(day)).focusProperties {
+                                    next = focusStops.cancel
+                                    down = focusStops.cancel
+                                }
+                                isLastWeek -> Modifier.focusProperties { down = focusStops.cancel }
                                 else -> Modifier
                             },
                         )
