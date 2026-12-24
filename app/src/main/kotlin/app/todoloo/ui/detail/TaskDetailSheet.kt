@@ -111,8 +111,9 @@ enum class DetailMode { Fields, PickDay, PickTime, ConfirmDelete }
 
 /**
  * The detail sheet: the title, editable in place;
- * Day, Reminder, Repeats and List as chip rows; the steps; the notes; "Delete task" and
- * "Done". Every change is saved as it is made; "Done", back and a tap outside close it.
+ * Day, Reminder, Repeats and List as chip rows; the steps; the notes; and, fixed under
+ * them, "Delete task" and "Done". Every change is saved as it is made; "Done", back and
+ * a tap outside close it.
  * The calendar, the time picker and the delete question replace the fields inside the
  * same sheet, and back returns from them to the fields.
  */
@@ -126,17 +127,42 @@ fun TaskDetailSheet(
 ) {
     var mode by rememberSaveable(state.taskId) { mutableStateOf(initialMode) }
     val focusManager = LocalFocusManager.current
+    // Held here, so a step still being typed is there after a picker closes.
+    val newStep = key(state.taskId) { rememberTextFieldState() }
 
-    DialSheet(onDismiss = onClose, scrollState = scrollState) {
+    /** Closes the sheet; a step typed but not yet added is added, as everything else typed is saved. */
+    fun close() {
+        if (actions.addStep(newStep.text.toString())) newStep.clearText()
+        onClose()
+    }
+
+    // Under the scrolling fields, so the keyboard never covers "Delete task" and "Done".
+    val fieldsFooter: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Chip(
+                "Delete task",
+                selected = false,
+                onClick = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
+                surface = ChipSurface.Panel,
+            )
+            Chip("Done", selected = true, onClick = ::close, surface = ChipSurface.Panel)
+        }
+    }
+
+    DialSheet(
+        onDismiss = ::close,
+        // A picker scrolls on its own, so the fields are where they were when it closes.
+        scrollState = if (mode == DetailMode.Fields) scrollState else key(mode) { rememberScrollState() },
+        footer = fieldsFooter.takeIf { mode == DetailMode.Fields },
+    ) {
         BackHandler(enabled = mode != DetailMode.Fields) { mode = DetailMode.Fields }
         when (mode) {
             DetailMode.Fields -> Fields(
                 state = state,
                 actions = actions,
+                newStep = newStep,
                 onPickDay = { focusManager.clearFocus(); mode = DetailMode.PickDay },
                 onPickTime = { focusManager.clearFocus(); mode = DetailMode.PickTime },
-                onDelete = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
-                onDone = onClose,
             )
             DetailMode.PickDay -> DialCalendar(
                 today = state.today,
@@ -173,10 +199,9 @@ fun TaskDetailSheet(
 private fun Fields(
     state: TaskDetailUiState,
     actions: TaskDetailActions,
+    newStep: TextFieldState,
     onPickDay: () -> Unit,
     onPickTime: () -> Unit,
-    onDelete: () -> Unit,
-    onDone: () -> Unit,
 ) {
     TitleField(state.taskId, state.title, actions::setTitle)
 
@@ -239,18 +264,10 @@ private fun Fields(
             )
         }
     }
-    AddStepField(state.taskId, state.steps.size, actions::addStep)
+    AddStepField(newStep, state.steps.size, actions::addStep)
 
     SheetLabel("Notes")
     NotesField(state.taskId, state.notes, actions::setNotes)
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Chip("Delete task", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
-        Chip("Done", selected = true, onClick = onDone, surface = ChipSurface.Panel)
-    }
 }
 
 /**
@@ -352,8 +369,7 @@ private fun EditableStep(
  * new step pushes the field down, so it is scrolled back into view while it has focus.
  */
 @Composable
-private fun AddStepField(taskId: Long, stepCount: Int, onAdd: (String) -> Boolean) {
-    val field = key(taskId) { rememberTextFieldState() }
+private fun AddStepField(field: TextFieldState, stepCount: Int, onAdd: (String) -> Boolean) {
     val inView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(stepCount) {

@@ -409,7 +409,18 @@ private fun EditListSheet(
     onDismiss: () -> Unit,
 ) {
     var text by rememberSaveable(name) { mutableStateOf(name) }
-    DialSheet(onDismiss = onDismiss) {
+    DialSheet(
+        onDismiss = onDismiss,
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
+                Row(horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap)) {
+                    Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
+                    Chip("Save", selected = true, onClick = { onRename(text) }, surface = ChipSurface.Panel)
+                }
+            }
+        },
+    ) {
         SheetTitle("Edit list")
         SheetLabel("Name")
         InputPill(
@@ -419,15 +430,5 @@ private fun EditListSheet(
             placeholder = "List name",
             fill = DialColors.Housing,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
-            Row(horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap)) {
-                Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
-                Chip("Save", selected = true, onClick = { onRename(text) }, surface = ChipSurface.Panel)
-            }
-        }
     }
 }

@@ -52,13 +52,15 @@ import app.todoloo.ui.theme.DialType
  *
  * The sheet keeps the Dial shape: inset from the screen edges, 16 dp
  * top corners and 12 dp bottom corners, no shadow. Tall content scrolls inside it, by
- * [scrollState] (a preview can pass one that starts scrolled).
+ * [scrollState] (a preview can pass one that starts scrolled). [footer], such as the row
+ * with "Done", stays under the scrolling content, so it is in view above the keyboard.
  */
 @Composable
 fun DialSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -107,11 +109,20 @@ fun DialSheet(
                     .clip(shape)
                     .background(DialColors.Panel, shape)
                     // Taps on the sheet itself must not reach the backdrop.
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .verticalScroll(scrollState)
-                    .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp),
-                content = content,
-            )
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                Column(
+                    modifier = Modifier
+                        // Takes what the footer leaves, and no more than the content needs.
+                        .weight(1f, fill = false)
+                        .verticalScroll(scrollState)
+                        .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (footer == null) 16.dp else 0.dp),
+                    content = content,
+                )
+                if (footer != null) {
+                    Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)) { footer() }
+                }
+            }
         }
     }
 }
