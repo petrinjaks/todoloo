@@ -5,12 +5,16 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.TaskList
 import app.todoloo.fake.InMemoryAppContainer
@@ -39,12 +43,13 @@ class ListScreenEditTest {
     private lateinit var controller: ActivityController<ComponentActivity>
     private lateinit var composeView: View
     private val container = InMemoryAppContainer.preview()
+    private var state by mutableStateOf(ListUiState.Loading)
 
     @Before
     fun openSheet() {
         val today = SampleData.REFERENCE_DAY
         val home = TaskList(TaskList.HOME_ID, "Home", colour = 5)
-        val state = ListUiState.build(TaskList.HOME_ID, listOf(home), rows = emptyList(), today, doneExpanded = false)
+        state = ListUiState.build(TaskList.HOME_ID, listOf(home), rows = emptyList(), today, doneExpanded = false)
         val quickAdd = QuickAddUiState.build(
             QuickAddDraft(), today, SettingsRepository.DEFAULT_PRESET_TIMES, listOf(home), allowNoDay = true,
         )
@@ -88,6 +93,25 @@ class ListScreenEditTest {
         click(nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "Save" })
         assertEquals(2, storedHome().colour)
         assertEquals("Home", storedHome().name)
+    }
+
+    @Test
+    fun `a new name and colour are still there after the list was read again`() {
+        val name = nodes().single { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Home" }
+        assertTrue(name.config[SemanticsActions.SetText].action!!(AnnotatedString("Family")))
+        click(colourKey("Green"))
+
+        // What the screen gets when the app comes back after a while.
+        val read = state
+        state = ListUiState.Loading
+        settle()
+        state = read
+        settle()
+        assertEquals(listOf("Green"), ListColors.Names.filter { colourKey(it).config[SemanticsProperties.Selected] })
+
+        click(nodes().single { it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == "Save" })
+        assertEquals("Family", storedHome().name)
+        assertEquals(2, storedHome().colour)
     }
 
     private fun storedHome(): TaskList = container.store.state.value.lists.single { it.isHome }

@@ -422,8 +422,10 @@ private fun EditListSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by rememberSaveable(name) { mutableStateOf(name) }
-    var chosen by rememberSaveable(colour) { mutableIntStateOf(colour) }
+    // What the sheet opened with, then what was typed and chosen. Not reset when the list is
+    // read again, as it is after some time away from the app.
+    var text by rememberSaveable { mutableStateOf(name) }
+    var chosen by rememberSaveable { mutableIntStateOf(colour) }
     DialSheet(
         onDismiss = onDismiss,
         footer = {

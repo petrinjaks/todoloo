@@ -27,9 +27,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -96,7 +100,17 @@ fun DialCalendar(
             }
         }
         Spacer(Modifier.height(6.dp))
-        HorizontalPager(pager, beyondViewportPageCount = neighbours, pageSpacing = 14.dp) { page ->
+        HorizontalPager(
+            state = pager,
+            // To TalkBack this is the month in view and not a row of all months, which Android 8
+            // and 9 would scroll through without end after the last day. The keys change the month.
+            modifier = Modifier.semantics {
+                horizontalScrollAxisRange = ScrollAxisRange(value = { 0f }, maxValue = { 0f })
+                collectionInfo = CollectionInfo(rowCount = WEEKS, columnCount = 7)
+            },
+            beyondViewportPageCount = neighbours,
+            pageSpacing = 14.dp,
+        ) { page ->
             MonthDays(monthOf(page), today, selected, marks, numbers, onPick)
         }
         if (onCancel != null) {
@@ -163,7 +177,7 @@ private fun MonthDays(
     numbers: List<TextLayoutResult>,
     onPick: (LocalDate) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().height(WeekHeight * 6)) {
+    Column(Modifier.fillMaxWidth().height(WeekHeight * WEEKS)) {
         val last = first.with(TemporalAdjusters.lastDayOfMonth())
         var weekStart = first.with(TemporalAdjusters.previousOrSame(Formats.firstDayOfWeek))
         while (!weekStart.isAfter(last)) {
@@ -245,6 +259,9 @@ private fun DrawScope.drawDots(colours: List<Int?>, center: Offset) {
 private val KeySize = 38.dp
 private val DotSize = 5.dp
 private val DotGap = 3.dp
+
+/** How many weeks the longest months take. */
+private const val WEEKS = 6
 
 /** A day key, its dots, and the gap to the next week. */
 private val WeekHeight = 48.dp

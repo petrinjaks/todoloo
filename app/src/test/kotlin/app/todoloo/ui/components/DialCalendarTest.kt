@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.ListColors
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -125,6 +127,17 @@ class DialCalendarTest {
         assertNotNull(day("Saturday 19 December, today, open tasks in Home, Car and without a list"))
         assertNotNull(day("Thursday 24 December, open tasks in Boat"))
         assertNotNull("no mark, nothing more to read", day("Friday 25 December"))
+    }
+
+    @Test
+    fun `TalkBack goes on from the last day of the month, instead of scrolling through all the months`() {
+        settle()
+        val pager = nodes().single { SemanticsProperties.HorizontalScrollAxisRange in it.config }
+        val info = checkNotNull(composeView.accessibilityNodeProvider.createAccessibilityNodeInfo(pager.id))
+        assertFalse(info.isScrollable)
+        assertFalse(AccessibilityAction.ACTION_SCROLL_FORWARD in info.actionList)
+        assertFalse(AccessibilityAction.ACTION_SCROLL_BACKWARD in info.actionList)
+        assertEquals("the weeks and days of one month", 6 to 7, info.collectionInfo.run { rowCount to columnCount })
     }
 
     @Test
