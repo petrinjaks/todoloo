@@ -64,7 +64,7 @@ data class QuickAddUiState(
     val day: LocalDate?,
     /** The chosen time, for the time picker's starting value. */
     val time: LocalTime?,
-    /** The muted line under the chips while the chosen day and time have already passed. */
+    /** The muted line under the reminder chips while the chosen day and time have already passed. */
     val passedLine: String? = null,
 ) {
     val canAdd: Boolean get() = text.isNotBlank()
@@ -154,7 +154,7 @@ data class QuickAddUiState(
 class QuickAddController(
     private val scope: CoroutineScope,
     private val tasks: TaskRepository,
-    defaultList: Long?,
+    defaultList: Long,
     defaultDay: LocalDate?,
     /** Whether "No day" is offered as a chip. */
     val allowNoDay: Boolean = defaultDay == null,
@@ -163,7 +163,7 @@ class QuickAddController(
     private val onAdded: (NewTask) -> Unit = {},
 ) {
     private var defaultDay: LocalDate? = defaultDay
-    private var defaultList: Long? = defaultList
+    private var defaultList: Long = defaultList
     private val _draft = MutableStateFlow(QuickAddDraft(day = defaultDay, listId = defaultList))
     val draft: StateFlow<QuickAddDraft> = _draft.asStateFlow()
 
@@ -188,7 +188,7 @@ class QuickAddController(
     fun chooseList(listId: Long?) = _draft.update { it.copy(listId = listId) }
 
     /** The list being viewed changed: new drafts start in [listId], and the current one moves there. */
-    fun setDefaultList(listId: Long?) {
+    fun setDefaultList(listId: Long) {
         defaultList = listId
         chooseList(listId)
     }

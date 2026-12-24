@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,6 +28,9 @@ import app.todoloo.ui.theme.DialType
  *
  * With [onUndo] null it is a plain notice with no key ("Added to Sun 20"), in the same
  * place and shape, so the screen has one way of saying what just happened.
+ *
+ * It is always a whole row high: where an open keyboard leaves less room than that, it
+ * reaches up over what is above it.
  */
 @Composable
 fun UndoBar(
@@ -39,6 +43,7 @@ fun UndoBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .height(DialDimens.RowHeight)
             .clip(shape)
             .background(DialColors.Ink, shape)

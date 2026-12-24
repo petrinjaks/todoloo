@@ -23,10 +23,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -104,9 +102,7 @@ class ListViewModel(
     private val doneExpanded = MutableStateFlow(false)
 
     /** Shared, so the lists are read once for everything here that needs them. */
-    private val lists = container.lists.observeLists()
-        .map { all -> all.map { it.list } }
-        .distinctUntilChanged()
+    private val lists = container.lists.observeListsOnly()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     val state: StateFlow<ListUiState> =

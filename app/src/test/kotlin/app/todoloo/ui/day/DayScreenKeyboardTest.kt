@@ -5,6 +5,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -47,6 +50,7 @@ class DayScreenKeyboardTest {
 
     private lateinit var controller: ActivityController<ComponentActivity>
     private lateinit var composeView: View
+    private var notice by mutableStateOf<String?>(null)
 
     @Before
     fun openScreen() {
@@ -62,7 +66,7 @@ class DayScreenKeyboardTest {
         activity.setContent {
             DayScreen(
                 state, quickAdd, undo = null, actions, onOpenLists = {}, onOpenTask = {}, onReminderChosen = {},
-                initialQuickAddExpanded = true,
+                notice = notice, initialQuickAddExpanded = true,
             )
         }
         shadowOf(Looper.getMainLooper()).idle()
@@ -102,9 +106,29 @@ class DayScreenKeyboardTest {
 
     @Test
     @Config(qualifiers = "w360dp-h640dp-mdpi")
-    fun `on a short phone the keys are back once the keyboard is closed, though the input keeps its focus`() {
+    fun `on a short phone the keys are back once the keyboard is closed, while the chips are still there`() {
         setKeyboard(open = false)
         assertNotNull(key("Home"))
+        assertNotNull(node("No reminder"))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h500dp-mdpi")
+    fun `a notice is whole even where the keyboard leaves no room for tasks`() {
+        notice = "Added to Work"
+        settle()
+        val text = node("Added to Work")!!.boundsInRoot
+        assertTrue("the whole line should be in view: $text", text.height >= LINE_HEIGHT)
+        assertTrue("it ends above the input", text.bottom <= node("Today")!!.boundsInRoot.top)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h360dp-land-mdpi")
+    fun `in landscape the list keys are in the header`() {
+        setKeyboard(open = false)
+        val key = key("Home")!!.boundsInRoot
+        val lists = key("Lists")!!.boundsInRoot
+        assertTrue("$key should be beside $lists", key.right <= lists.left && key.bottom > lists.top)
     }
 
     @Test
@@ -119,10 +143,12 @@ class DayScreenKeyboardTest {
     private fun assertInReach(label: String) = assertTrue("$label should be whole above the keyboard", inReach(label))
 
     private fun inReach(label: String): Boolean {
-        val bounds = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true }
-            ?.boundsInRoot ?: return false
+        val bounds = node(label)?.boundsInRoot ?: return false
         return bounds.height >= CHIP_HEIGHT && bounds.bottom <= composeView.height - KEYBOARD
     }
+
+    private fun node(label: String): SemanticsNode? =
+        nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == label } == true }
 
     private fun key(spoken: String): SemanticsNode? =
         nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(spoken) == true }
@@ -153,5 +179,8 @@ class DayScreenKeyboardTest {
 
         /** Less than a whole chip is not in reach. */
         const val CHIP_HEIGHT = 24
+
+        /** The height of the notice's text. */
+        const val LINE_HEIGHT = 18
     }
 }

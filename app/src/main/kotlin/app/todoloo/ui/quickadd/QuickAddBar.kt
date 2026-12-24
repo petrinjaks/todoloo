@@ -124,7 +124,7 @@ private fun ListChips(chips: List<QuickAddChip<Long?>>, onOption: (Long?) -> Uni
     val chosen = chips.indexOfFirst { it.selected }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1)
     val reduce = rememberReduceMotion()
-    LaunchedEffect(chosen) { listState.reveal(chosen, first = maxOf(chosen - 1, 0), reduce) }
+    LaunchedEffect(chosen) { listState.reveal(chosen, first = chosen, reduce) }
     LazyRow(
         state = listState,
         horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),

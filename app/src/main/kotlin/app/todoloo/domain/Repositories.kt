@@ -104,6 +104,9 @@ interface ListRepository {
     /** Home first, then the other lists by position. */
     fun observeLists(): Flow<List<ListSummary>>
 
+    /** The lists in the same order without their counts: changes to tasks do not touch this flow. */
+    fun observeListsOnly(): Flow<List<TaskList>>
+
     /** Same order as [observeLists]. */
     suspend fun getLists(): List<TaskList>
 

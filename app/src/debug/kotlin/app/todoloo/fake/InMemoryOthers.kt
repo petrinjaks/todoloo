@@ -36,6 +36,8 @@ class InMemoryListRepository(private val store: InMemoryStore) : ListRepository 
             }
         }.distinctUntilChanged()
 
+    override fun observeListsOnly(): Flow<List<TaskList>> = store.state.map { it.ordered() }.distinctUntilChanged()
+
     override suspend fun getLists(): List<TaskList> = store.state.value.ordered()
 
     override suspend fun create(name: String): Long {

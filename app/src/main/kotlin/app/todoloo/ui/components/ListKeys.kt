@@ -41,7 +41,7 @@ data class ListKeyModel(
     /** The list's colour number; null for All, which is panel-coloured. */
     val colour: Int?,
     val selected: Boolean,
-    /** How many unfinished tasks of the day this key would bring into view; 0 shows nothing. */
+    /** How many unfinished tasks the list has that day, or for All how many are in no list; 0 shows nothing. */
     val count: Int,
     /** What TalkBack reads. */
     val spoken: String,

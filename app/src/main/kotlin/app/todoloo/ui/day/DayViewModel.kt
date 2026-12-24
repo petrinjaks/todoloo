@@ -134,9 +134,7 @@ class DayViewModel(
     private val pickedList: StateFlow<Long> = saved.getStateFlow(KEY_LIST, TaskList.HOME_ID)
 
     /** Shared, so the lists are read once for everything here that needs them. */
-    private val lists = container.lists.observeLists()
-        .map { all -> all.map { it.list } }
-        .distinctUntilChanged()
+    private val lists = container.lists.observeListsOnly()
         .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
     /** The list to show for [picked]: null for All, and Home in place of a list that is gone. */

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.components.DayKeyRow
 import app.todoloo.ui.components.DialCalendar
@@ -85,6 +87,7 @@ enum class DayOverlay {
  *
  * [initialOverlay] and [initialQuickAddExpanded] let previews show those states.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DayScreen(
     state: DayUiState,
@@ -107,6 +110,9 @@ fun DayScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val reduce = rememberReduceMotion()
+    val window = roomUnderStatusBar()
+    // Too low for another row, but wide enough to have the list keys in the header.
+    val keysInHeader = window.height < 480.dp && window.width >= 600.dp
 
     fun finish(id: Long) = actions.complete(id, holdMillis = if (reduce) 0L else DialMotion.FINISH_HOLD)
 
@@ -135,10 +141,12 @@ fun DayScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = DialDimens.ScreenPadding, end = DialDimens.ScreenPadding, top = 16.dp, bottom = DialDimens.ScreenPadding),
         ) {
-            Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists)
+            Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists) {
+                if (keysInHeader) ListKeys(state, actions, reduce, Modifier.weight(1.5f).padding(horizontal = 12.dp))
+            }
             // While typing on a short screen the chips take the place of the keys.
-            if (!expanded || !keyboardCrowdsKeys()) {
-                ListKeys(state, actions, reduce)
+            if (!expanded || window.height >= ROOM_FOR_KEYS_AND_CHIPS || !WindowInsets.isImeVisible) {
+                if (!keysInHeader) ListKeys(state, actions, reduce, Modifier.padding(bottom = 6.dp))
                 DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
             }
 
@@ -239,8 +247,9 @@ fun DayScreen(
     }
 }
 
+/** The date and the shown list, [middle], then the count of open tasks and the calendar and lists keys. */
 @Composable
-private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> Unit) {
+private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> Unit, middle: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -252,6 +261,7 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
             DialText(caption, DialType.Caption)
             DialText(state.date, DialType.Date)
         }
+        middle()
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.openCount.isNotEmpty()) {
                 DialText(state.openCount, DialType.Caption)
@@ -264,21 +274,20 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
     }
 }
 
-/** The height under the status bar from which the keys, the chips and a task fit above an open keyboard. */
+/** The height under the status bar from which the keys, the chips and a task fit above a keyboard of usual height. */
 private val ROOM_FOR_KEYS_AND_CHIPS = 760.dp
 
-/** Whether the keyboard is open on a screen too short for the keys and the chips together. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The window without the status bar. The keyboard does not change it. */
 @Composable
-private fun keyboardCrowdsKeys(): Boolean {
-    if (!WindowInsets.isImeVisible) return false
+private fun roomUnderStatusBar(): DpSize {
     val density = LocalDensity.current
-    val height = LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density)
-    return with(density) { height.toDp() } < ROOM_FOR_KEYS_AND_CHIPS
+    val window = LocalWindowInfo.current.containerSize
+    val height = window.height - WindowInsets.statusBars.getTop(density)
+    return with(density) { DpSize(window.width.toDp(), height.toDp()) }
 }
 
 @Composable
-private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean) {
+private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean, modifier: Modifier) {
     val shown = state.listKeys.indexOfFirst { it.selected }
     val first = if (shown < 4) 0 else shown - 1
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = first)
@@ -287,7 +296,7 @@ private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean) {
         keys = state.listKeys,
         onShow = actions::showList,
         state = listState,
-        modifier = Modifier.padding(bottom = 6.dp),
+        modifier = modifier,
     )
 }
 

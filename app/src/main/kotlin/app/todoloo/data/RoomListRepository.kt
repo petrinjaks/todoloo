@@ -18,6 +18,9 @@ class RoomListRepository(private val db: TodolooDatabase) : ListRepository {
             .map { rows -> rows.map { ListSummary(it.list.toDomain(), it.openCount) } }
             .distinctUntilChanged()
 
+    override fun observeListsOnly(): Flow<List<TaskList>> =
+        lists.observeAll().map { rows -> rows.map { it.toDomain() } }.distinctUntilChanged()
+
     override suspend fun getLists(): List<TaskList> = lists.all().map { it.toDomain() }
 
     override suspend fun create(name: String): Long {
