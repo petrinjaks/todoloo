@@ -50,7 +50,7 @@ class ListViewModelTest {
     private fun tasks(): List<Task> = container.store.state.value.tasks
 
     /** A list's view model with its screen collecting, as when the list is shown. */
-    private fun TestScope.listVm(listId: Long?): ListViewModel = ListViewModel(container, listId).also { vm ->
+    private fun TestScope.listVm(listId: Long?): ListViewModel = ListViewModel(container, listId, dispatcher).also { vm ->
         backgroundScope.launch { vm.state.collect {} }
         backgroundScope.launch { vm.quickAddState.collect {} }
     }
@@ -275,7 +275,7 @@ class ListViewModelTest {
 
     @Test
     fun `nothing is read from the database while the list is not shown`() = test {
-        val vm = ListViewModel(container, SampleData.HOME)
+        val vm = ListViewModel(container, SampleData.HOME, dispatcher)
         assertFalse("not collected: still loading", vm.state.value.loaded)
         val shown = backgroundScope.launch { vm.state.collect {} }
         assertTrue(vm.state.value.loaded)
@@ -286,7 +286,7 @@ class ListViewModelTest {
 
     @Test
     fun `a finish survives the list screen going away during the hold`() = test {
-        val vm = ListViewModel(container, SampleData.HOME)
+        val vm = ListViewModel(container, SampleData.HOME, dispatcher)
         val shown = backgroundScope.launch { vm.state.collect {} }
         vm.complete(19L, holdMillis = 380)
         assertEquals(setOf(19L), vm.finishing.value)

@@ -20,6 +20,7 @@ import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -28,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
@@ -40,11 +42,13 @@ class ListScreenScrollTest {
 
     private val today: LocalDate = SampleData.REFERENCE_DAY
     private var state by mutableStateOf(ListUiState.Loading)
+    private lateinit var controller: ActivityController<ComponentActivity>
     private lateinit var composeView: View
 
     @Before
     fun openScreen() {
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
         val quickAdd = QuickAddUiState.build(QuickAddDraft(), today, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
         val actions = ListViewModel(InMemoryAppContainer.preview(), TaskList.HOME_ID)
         activity.setContent {
@@ -53,6 +57,13 @@ class ListScreenScrollTest {
         shadowOf(Looper.getMainLooper()).idle()
         composeView = checkNotNull(activity.window.decorView.findRoot())
         settle()
+    }
+
+    /** An activity left open keeps Compose from drawing in the test classes that run after this one. */
+    @After
+    fun closeActivity() {
+        controller.pause().stop().destroy()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
     }
 
     @Test
@@ -84,6 +95,19 @@ class ListScreenScrollTest {
         assertInView("No day", "Task 21", "Scheduled")
     }
 
+    @Test
+    fun `with Done open, finishing and reopening tasks keeps the top of the list in view`() {
+        val finished = (100L..140L).map { task(it, done = true) }
+        show(finished + task(1) + task(2), doneExpanded = true)
+        assertInView("No day", "Task 1", "Task 2", "Done · 41", "Task 140")
+
+        show(finished + task(1, done = true) + task(2), doneExpanded = true)
+        assertInView("No day", "Task 2", "Done · 42", "Task 140")
+
+        show(finished.dropLast(1) + task(140) + task(1) + task(2), doneExpanded = true)
+        assertInView("No day", "Task 1", "Task 2", "Task 140", "Done · 40", "Task 139")
+    }
+
     private fun task(id: Long, day: LocalDate? = null, done: Boolean = false): TaskRow {
         val created = Instant.EPOCH.plusSeconds(id)
         return TaskRow(
@@ -94,8 +118,8 @@ class ListScreenScrollTest {
         )
     }
 
-    private fun show(rows: List<TaskRow>) {
-        state = ListUiState.build(TaskList.HOME_ID, listOf(TaskList(TaskList.HOME_ID, "Home")), rows, today, doneExpanded = false)
+    private fun show(rows: List<TaskRow>, doneExpanded: Boolean = false) {
+        state = ListUiState.build(TaskList.HOME_ID, listOf(TaskList(TaskList.HOME_ID, "Home")), rows, today, doneExpanded)
         settle()
     }
 

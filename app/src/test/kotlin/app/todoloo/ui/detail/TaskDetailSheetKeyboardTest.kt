@@ -27,6 +27,7 @@ import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,6 +75,13 @@ class TaskDetailSheetKeyboardTest {
             TaskDetailSheet(state, TaskDetailViewModel(container, id), onClose = {}, scrollState = scroll)
         }
         findComposeView()
+    }
+
+    /** An activity left open keeps Compose from drawing in the test classes that run after this one. */
+    @After
+    fun closeActivity() {
+        controller.pause().stop().destroy()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
     }
 
     @Test

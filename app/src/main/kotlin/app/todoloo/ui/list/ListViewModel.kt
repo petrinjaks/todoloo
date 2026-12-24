@@ -14,6 +14,8 @@ import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddController
 import app.todoloo.ui.quickadd.QuickAddUiState
 import app.todoloo.ui.quickadd.TimeOption
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -88,6 +91,8 @@ interface ListActions {
 class ListViewModel(
     private val container: AppContainer,
     val listId: Long?,
+    /** Where the sections are built: off the main thread, since a list keeps every finished task. */
+    background: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel(), ListActions {
 
     private val tasks = container.tasks
@@ -105,7 +110,7 @@ class ListViewModel(
             combine(lists, tasks.observeList(listId), todayFlow, doneExpanded) { lists, rows, today, expanded ->
                 ListUiState.build(listId, lists, rows, today, expanded)
             }
-        }.stateIn(viewModelScope, WHILE_SHOWN, ListUiState.Loading)
+        }.flowOn(background).stateIn(viewModelScope, WHILE_SHOWN, ListUiState.Loading)
 
     private val _undo = TimedValue<UndoUi>(viewModelScope, DialMotion.UNDO_MILLIS)
 
