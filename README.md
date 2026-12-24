@@ -34,7 +34,7 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Days:** tap a day key to see that day, or the calendar key for any date. Back
   returns to Today.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
-  chips. A new task goes to the list being shown unless another is picked.
+  chips. A new task goes to the list being shown (Home on All) unless another is picked.
 - **Finish:** tap the circle. Undo shows for a few seconds.
 - **Edit:** tap a task for its day, reminder, repeat, list, steps and notes.
 - **Postpone:** swipe a task left to move it to tomorrow.

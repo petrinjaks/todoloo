@@ -4,17 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,9 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,7 @@ import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.rememberReduceMotion
+import app.todoloo.ui.components.reveal
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -133,7 +137,7 @@ fun DayScreen(
         ) {
             Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists)
             // While typing on a short screen the chips take the place of the keys.
-            if (!expanded || LocalConfiguration.current.screenHeightDp >= ROOM_FOR_KEYS_AND_CHIPS) {
+            if (!expanded || !keyboardCrowdsKeys()) {
                 ListKeys(state, actions, reduce)
                 DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
             }
@@ -260,30 +264,31 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
     }
 }
 
-/** The screen height, in dp, from which the keys, the chips and a task or two fit above an open keyboard. */
-private const val ROOM_FOR_KEYS_AND_CHIPS = 760
+/** The height under the status bar from which the keys, the chips and a task fit above an open keyboard. */
+private val ROOM_FOR_KEYS_AND_CHIPS = 760.dp
+
+/** Whether the keyboard is open on a screen too short for the keys and the chips together. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun keyboardCrowdsKeys(): Boolean {
+    if (!WindowInsets.isImeVisible) return false
+    val density = LocalDensity.current
+    val height = LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density)
+    return with(density) { height.toDp() } < ROOM_FOR_KEYS_AND_CHIPS
+}
 
 @Composable
 private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean) {
-    val listState = rememberLazyListState()
     val shown = state.listKeys.indexOfFirst { it.selected }
-    LaunchedEffect(shown) { listState.reveal(shown, first = if (shown < 4) 0 else shown - 1, reduce) }
+    val first = if (shown < 4) 0 else shown - 1
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = first)
+    LaunchedEffect(shown) { listState.reveal(shown, first, reduce) }
     ListKeyRow(
         keys = state.listKeys,
         onShow = actions::showList,
         state = listState,
         modifier = Modifier.padding(bottom = 6.dp),
     )
-}
-
-/**
- * Scrolls so that [first] is at the start, unless the key at [index] is already fully in
- * view. With "remove animations" on, the row jumps instead of scrolling.
- */
-private suspend fun LazyListState.reveal(index: Int, first: Int, reduce: Boolean) {
-    val fully = layoutInfo.visibleItemsInfo.filter { it.offset >= 0 && it.offset + it.size <= layoutInfo.viewportEndOffset }
-    if (index < 0 || fully.any { it.index == index }) return
-    if (reduce) scrollToItem(first) else animateScrollToItem(first)
 }
 
 @Composable

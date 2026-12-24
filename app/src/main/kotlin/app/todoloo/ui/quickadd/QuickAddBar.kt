@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +32,8 @@ import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.InputPill
+import app.todoloo.ui.components.rememberReduceMotion
+import app.todoloo.ui.components.reveal
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 
@@ -114,13 +117,16 @@ fun QuickAddBar(
 
 /**
  * The list chips: one line that scrolls sideways, so the bar is as tall with many lists as
- * with two. It opens with the chosen list in view.
+ * with two. The chosen list is kept in view.
  */
 @Composable
 private fun ListChips(chips: List<QuickAddChip<Long?>>, onOption: (Long?) -> Unit, modifier: Modifier = Modifier) {
     val chosen = chips.indexOfFirst { it.selected }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1)
+    val reduce = rememberReduceMotion()
+    LaunchedEffect(chosen) { listState.reveal(chosen, first = maxOf(chosen - 1, 0), reduce) }
     LazyRow(
-        state = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1),
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
         modifier = modifier.fillMaxWidth(),
     ) {

@@ -67,9 +67,13 @@ class DayScreenKeyboardTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
         composeView = checkNotNull(activity.window.decorView.findRoot())
+        setKeyboard(open = true)
+    }
+
+    private fun setKeyboard(open: Boolean) {
         val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, KEYBOARD))
-            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (open) KEYBOARD else 0))
+            .setVisible(WindowInsetsCompat.Type.ime(), open)
             .build()
         ViewCompat.dispatchApplyWindowInsets(composeView.rootView, insets)
         settle()
@@ -85,7 +89,7 @@ class DayScreenKeyboardTest {
     @Test
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun `on an ordinary phone the list keys and every row of chips are in view`() {
-        assertNotNull(key("Home"))
+        assertFalse("the key should be in view", key("Home")!!.boundsInRoot.isEmpty)
         for (label in listOf("Today", "Pick a time", "Home")) assertInReach(label)
     }
 
@@ -94,6 +98,13 @@ class DayScreenKeyboardTest {
     fun `on a short phone the keys make room for the chips`() {
         assertNull(key("Home"))
         for (label in listOf("Today", "Pick a time", "Home")) assertInReach(label)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun `on a short phone the keys are back once the keyboard is closed, though the input keeps its focus`() {
+        setKeyboard(open = false)
+        assertNotNull(key("Home"))
     }
 
     @Test

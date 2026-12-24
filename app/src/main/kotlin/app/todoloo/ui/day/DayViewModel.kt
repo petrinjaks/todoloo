@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -132,9 +133,11 @@ class DayViewModel(
     /** The picked list, or [ALL_LISTS]. It may no longer exist; see [shownList]. */
     private val pickedList: StateFlow<Long> = saved.getStateFlow(KEY_LIST, TaskList.HOME_ID)
 
+    /** Shared, so the lists are read once for everything here that needs them. */
     private val lists = container.lists.observeLists()
         .map { all -> all.map { it.list } }
         .distinctUntilChanged()
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
     /** The list to show for [picked]: null for All, and Home in place of a list that is gone. */
     private fun shownList(picked: Long, lists: List<TaskList>): Long? = when {
