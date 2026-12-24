@@ -251,13 +251,33 @@ class ReminderReceiversTest {
         assertTrue(env.alarms.isEmpty())
     }
 
+    /** What can be undone, for a task with a reminder. */
+    private val changes = listOf<suspend (Long) -> Unit>(
+        { env.undo.complete(it) },
+        { env.undo.move(it, TODAY.plusDays(1), TODAY) },
+        { env.undo.delete(it) },
+    )
+
+    @Test
+    fun `a reminder that comes due before a finish, a move or a delete is undone shows after the undo`() = runTest {
+        for (change in changes) {
+            val time = env.clock.now.atZone(env.clock.zone).toLocalTime().plusMinutes(1)
+            val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = time))
+            env.clock.advance(Duration.ofSeconds(58))
+            change(id)
+            env.clock.advance(Duration.ofSeconds(4))
+            env.undo.undo()
+            env.idle()
+
+            env.fire(env.onlyAlarm)
+            assertNotNull(env.notificationFor(id))
+            assertTrue("it shows once", env.alarms.isEmpty())
+            env.tasks.delete(id)
+        }
+    }
+
     @Test
     fun `undoing a finish, a move or a delete brings the snooze back`() = runTest {
-        val changes = listOf<suspend (Long) -> Unit>(
-            { env.undo.complete(it) },
-            { env.undo.move(it, TODAY.plusDays(1), TODAY) },
-            { env.undo.delete(it) },
-        )
         val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 0)))
         env.clock.advance(Duration.ofHours(1))
         env.fire(env.onlyAlarm)

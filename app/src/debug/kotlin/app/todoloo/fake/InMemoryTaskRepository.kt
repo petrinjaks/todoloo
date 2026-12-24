@@ -151,15 +151,16 @@ class InMemoryTaskRepository(
 
     override suspend fun undoComplete(completion: Completion) {
         val reopened = store.mutate { s ->
+            if (s.tasks.none { it.id == completion.taskId }) return@mutate s to null
             val nextId = completion.nextTaskId
             val tasks = s.tasks
                 .filter { it.id != nextId }
                 .map { if (it.id == completion.taskId) it.copy(completedAt = null) else it }
             val steps = s.steps.filter { it.taskId != nextId }
-            s.copy(tasks = tasks, steps = steps) to tasks.firstOrNull { it.id == completion.taskId }
-        }
+            s.copy(tasks = tasks, steps = steps) to tasks.first { it.id == completion.taskId }
+        } ?: return
         completion.nextTaskId?.let(scheduler::cancel)
-        reopened?.let(scheduler::sync)
+        scheduler.sync(reopened)
     }
 
     override suspend fun reopen(taskId: Long) {

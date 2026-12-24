@@ -80,7 +80,7 @@ interface TaskRepository {
 
     /**
      * Reverses [complete]: the task is unfinished again and the occurrence it created,
-     * if any, is deleted along with its steps.
+     * if any, is deleted along with its steps. Does nothing when the task no longer exists.
      */
     suspend fun undoComplete(completion: Completion)
 

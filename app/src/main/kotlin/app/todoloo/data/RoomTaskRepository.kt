@@ -162,12 +162,14 @@ class RoomTaskRepository(
 
     override suspend fun undoComplete(completion: Completion) {
         val reopened = db.withTransaction {
+            // Without the finished task, the next occurrence is all that is left of the repeat.
+            val finished = tasks.get(completion.taskId) ?: return@withTransaction null
             completion.nextTaskId?.let { tasks.delete(it) }
             tasks.setCompletedAt(completion.taskId, null)
-            tasks.get(completion.taskId)?.toDomain()
-        }
+            finished.copy(completedAt = null).toDomain()
+        } ?: return
         completion.nextTaskId?.let(scheduler::cancel)
-        reopened?.let(scheduler::sync)
+        scheduler.sync(reopened)
     }
 
     override suspend fun reopen(taskId: Long) {

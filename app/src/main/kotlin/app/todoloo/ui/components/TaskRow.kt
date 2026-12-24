@@ -127,10 +127,15 @@ fun TaskRow(
 
     val swipe = if (moveLabel != null || onDelete != null) {
         Modifier.pointerInput(Unit) {
+            // Where the finger has taken the row, also past where the row can go: on its way back
+            // the finger first undoes that part. Null in a drag of a row that is swiped away.
+            var dragged: Float? = null
+            // Each step is in a coroutine, so that they come one after the other.
             detectHorizontalDragGestures(
-                // In a coroutine, so that it comes after the drags that are still waiting in theirs.
+                onDragStart = { scope.launch { dragged = if (swipedAway == null) offset.value else null } },
                 onDragEnd = {
                     scope.launch {
+                        if (dragged == null) return@launch
                         val action = if (offset.value < 0f) latestDelete else latestMove
                         if (past && action != null) {
                             if (!reduce) offset.animateTo(sign(offset.value) * width, dialTween(false))
@@ -141,13 +146,15 @@ fun TaskRow(
                         }
                     }
                 },
-                onDragCancel = { scope.launch { offset.animateTo(0f, dialTween(reduce)) } },
+                onDragCancel = { scope.launch { if (dragged != null) offset.animateTo(0f, dialTween(reduce)) } },
             ) { change, dx ->
                 change.consume()
                 scope.launch {
+                    val to = (dragged ?: return@launch) + dx
+                    dragged = to
                     val left = if (latestDelete != null) -width.toFloat() else 0f
                     val right = if (latestMove != null) width.toFloat() else 0f
-                    offset.snapTo((offset.value + dx).coerceIn(left, right))
+                    offset.snapTo(to.coerceIn(left, right))
                 }
             }
         }

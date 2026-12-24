@@ -63,13 +63,15 @@ data class Task(
     }
 
     /**
-     * Undoes [movedTo], which was called on [before]: this task on the day it had then, with the
-     * days of a limited repeat as they were. Anything else changed since the move is kept.
+     * Undoes [movedTo], which was called on [before] when the date was [today]: this task on the
+     * day it had then, with the days of a limited repeat as they were. What else was changed
+     * since is kept, as far as a task without a day can have it.
      */
-    fun movedBackTo(before: Task): Task = copy(
-        day = before.day,
-        repeatLimit = repeatLimit?.let { it.copy(firstDay = before.repeatLimit?.firstDay ?: it.firstDay) },
-    )
+    fun movedBackTo(before: Task, today: LocalDate): Task {
+        val day = before.day ?: return copy(day = null)
+        val firstDay = before.repeatLimit?.firstDay ?: return movedTo(day, today)
+        return copy(day = day, repeatLimit = repeatLimit?.copy(firstDay = firstDay))
+    }
 
     /**
      * This task with the invariants applied: the title trimmed, the reminder and repeat

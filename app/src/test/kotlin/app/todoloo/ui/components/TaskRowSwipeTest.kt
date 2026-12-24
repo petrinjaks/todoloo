@@ -120,6 +120,27 @@ class TaskRowSwipeTest {
     }
 
     @Test
+    fun `a finger that goes to a side with nothing to do and back does nothing`() {
+        moveLabel = null
+        settle()
+        swipe(150f, 0f)
+        assertEquals(emptyList<String>(), done)
+        assertEquals(0f, rowLeft())
+
+        swipe(150f, -200f)
+        assertEquals(listOf("delete"), done)
+    }
+
+    @Test
+    fun `a second swipe before the row is gone does nothing`() {
+        drag(200f)()
+        idle(300)
+        drag(150f)()
+        idle(300)
+        assertEquals(listOf("move"), done)
+    }
+
+    @Test
     fun `a finished row can only be deleted, and one that is being finished stays put`() {
         finishing = true
         settle()
@@ -147,20 +168,24 @@ class TaskRowSwipeTest {
 
     @Test
     fun `a row that stays after its swipe is back as soon as it shows the change, and otherwise after a while`() {
-        val lift = drag(200f)
-        lift()
-        idle(300)
-        assertEquals(listOf("move"), done)
-        assertEquals("swiped away", 360f, rowLeft())
+        swipeAway()
         model = model.copy(dayLabel = "Tomorrow")
         idle(100)
         assertEquals(0f, rowLeft())
 
-        val liftAgain = drag(200f)
-        liftAgain()
-        idle(300)
-        assertEquals("swiped away", 360f, rowLeft())
+        swipeAway()
         awaitRowBack()
+        assertEquals(listOf("move", "move"), done)
+    }
+
+    /** Swipes the row to the right and sees it gone, unless this took so long that it is back already. */
+    private fun swipeAway() {
+        val lift = drag(200f)
+        val start = System.nanoTime()
+        lift()
+        idle(300)
+        val left = rowLeft()
+        if (System.nanoTime() - start < Duration.ofMillis(900).toNanos()) assertEquals("swiped away", 360f, left)
     }
 
     /** Waits until a row that is still there comes back after its swipe. That wait is in real time. */
@@ -173,17 +198,17 @@ class TaskRowSwipeTest {
         }
     }
 
-    private fun swipe(by: Float) {
-        val lift = drag(by)
+    private fun swipe(vararg by: Float) {
+        val lift = drag(*by)
         lift()
         settle()
     }
 
     /**
-     * Moves the row sideways [by] pixels, on top of the distance a finger covers before it counts as a
-     * drag, and leaves the finger down. Returns what lifts it.
+     * Moves the finger sideways to [by] pixels from where it starts, one after the other, on top of the
+     * distance it covers before it counts as a drag, and leaves it down. Returns what lifts it.
      */
-    private fun drag(by: Float): () -> Unit {
+    private fun drag(vararg by: Float): () -> Unit {
         val start = SystemClock.uptimeMillis()
         val from = 180f
         fun send(action: Int, x: Float) {
@@ -192,11 +217,15 @@ class TaskRowSwipeTest {
             event.recycle()
             idle(16)
         }
-        val slop = ViewConfiguration.get(composeView.context).scaledTouchSlop * if (by < 0) -1 else 1
+        val slop = ViewConfiguration.get(composeView.context).scaledTouchSlop * if (by[0] < 0) -1 else 1
         send(MotionEvent.ACTION_DOWN, from)
         send(MotionEvent.ACTION_MOVE, from + slop)
-        for (step in 1..8) send(MotionEvent.ACTION_MOVE, from + slop + by * step / 8)
-        return { send(MotionEvent.ACTION_UP, from + slop + by) }
+        var at = 0f
+        for (to in by) {
+            for (step in 1..8) send(MotionEvent.ACTION_MOVE, from + slop + at + (to - at) * step / 8)
+            at = to
+        }
+        return { send(MotionEvent.ACTION_UP, from + slop + at) }
     }
 
     /** Where the row's own left edge is: its place is 0. */

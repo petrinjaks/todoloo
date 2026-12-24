@@ -32,26 +32,26 @@ class TaskUndo(
     /** Finishes the task, see [TaskRepository.complete]. */
     suspend fun complete(taskId: Long) {
         val task = tasks.getTask(taskId) ?: return
-        val snoozedUntil = reminders.snoozedUntil(taskId)
+        val rings = reminders.ringsAt(taskId)
         val completion = tasks.complete(taskId) ?: return
-        show("Finished: ${task.title}", taskId, snoozedUntil) { tasks.undoComplete(completion) }
+        show("Finished: ${task.title}", taskId, rings) { tasks.undoComplete(completion) }
     }
 
     /** Moves the task to [day], given that the current date is [today]. */
     suspend fun move(taskId: Long, day: LocalDate, today: LocalDate) {
         val task = tasks.getTask(taskId) ?: return
-        val snoozedUntil = reminders.snoozedUntil(taskId)
+        val rings = reminders.ringsAt(taskId)
         tasks.update(task.movedTo(day, today))
-        show("Moved to ${Words.dayInSentence(day, today)}: ${task.title}", taskId, snoozedUntil) {
-            tasks.getTask(taskId)?.let { tasks.update(it.movedBackTo(task)) }
+        show("Moved to ${Words.dayInSentence(day, today)}: ${task.title}", taskId, rings) {
+            tasks.getTask(taskId)?.let { tasks.update(it.movedBackTo(task, today)) }
         }
     }
 
     /** Deletes the task with its steps. Deleting a repeating task ends the repeat. */
     suspend fun delete(taskId: Long) {
-        val snoozedUntil = reminders.snoozedUntil(taskId)
+        val rings = reminders.ringsAt(taskId)
         val deleted = tasks.delete(taskId) ?: return
-        show("Deleted: ${deleted.task.title}", taskId, snoozedUntil) { tasks.restore(deleted) }
+        show("Deleted: ${deleted.task.title}", taskId, rings) { tasks.restore(deleted) }
     }
 
     /** Reverses the change the bar is about, and takes the bar away. */
@@ -61,12 +61,15 @@ class TaskUndo(
         scope.launch { current.reverse() }
     }
 
-    /** Offers [reverse], after which a reminder that was snoozed until [snoozedUntil] is snoozed again. */
-    private fun show(message: String, taskId: Long, snoozedUntil: Instant?, reverse: suspend () -> Unit) =
+    /**
+     * Offers [reverse]. The change dropped a reminder that was to show at [rings]; after
+     * [reverse] it does so again, also a snoozed one and one that came due in the meantime.
+     */
+    private fun show(message: String, taskId: Long, rings: Instant?, reverse: suspend () -> Unit) =
         _bar.show(
             UndoUi(message) {
                 reverse()
-                if (snoozedUntil != null) tasks.getTask(taskId)?.let { reminders.snooze(it, snoozedUntil) }
+                if (rings != null) tasks.getTask(taskId)?.let { reminders.snooze(it, rings) }
             },
         )
 }

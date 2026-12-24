@@ -128,7 +128,7 @@ class RecordingReminderScheduler : ReminderScheduler {
         cancelled += taskId
     }
 
-    override fun snoozedUntil(taskId: Long): Instant? = null
+    override fun ringsAt(taskId: Long): Instant? = null
 
     override fun snooze(task: Task, until: Instant) = Unit
 

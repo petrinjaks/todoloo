@@ -26,10 +26,13 @@ interface ReminderScheduler {
     /** The task was deleted: remove its alarm, its snooze and any notification shown for it. */
     fun cancel(taskId: Long)
 
-    /** When the snoozed reminder of the task shows again, or null when it is not snoozed. */
-    fun snoozedUntil(taskId: Long): Instant?
+    /** When the reminder of the task shows next, at its own time or after a snooze; null when it does not. */
+    fun ringsAt(taskId: Long): Instant?
 
-    /** Snoozes the reminder of [task]: it shows again at [until]. Without a reminder, does nothing. */
+    /**
+     * Snoozes the reminder of [task]: it shows at [until], or now when that has passed. Does
+     * nothing for a task without a reminder, or with one that is still ahead.
+     */
     fun snooze(task: Task, until: Instant)
 
     /**

@@ -392,6 +392,19 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `undo leaves the next occurrence alone when the finished task was cleared`() = runTest {
+        val id = addRepeating("Water the plants", RepeatRule.Daily, time = LocalTime.of(9, 0))
+        val completion = tasks.complete(id)!!
+        tasks.clearDone(TaskList.HOME_ID)
+        scheduler.cancelled.clear()
+
+        tasks.undoComplete(completion)
+        assertNull(tasks.getTask(id))
+        assertEquals(listOf("Water the plants"), openTitles(today.plusDays(1)))
+        assertEquals(emptyList<Long>(), scheduler.cancelled)
+    }
+
+    @Test
     fun `finishing again after reopening does not duplicate the next occurrence`() = runTest {
         val id = addRepeating("Water the plants", RepeatRule.Daily)
         val firstCompletion = tasks.complete(id)!!

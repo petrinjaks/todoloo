@@ -63,13 +63,13 @@ class AlarmReminderScheduler(
         // The reminder time has passed. Only an armed reminder that is still waiting to be
         // delivered keeps its claim; anything else is never shown late.
         if (store.armedAt(id)?.toEpochMilli() != fireAt.toEpochMilli()) store.clearArmed(id)
-        val next = listOfNotNull(store.armedAt(id), store.snoozeAt(id)).minOrNull()
+        val next = ringsAt(id)
         if (next == null) cancelAlarm(id) else setAlarm(id, next)
     }
 
     override fun cancel(taskId: Long) = synchronized(lock) { clear(taskId) }
 
-    override fun snoozedUntil(taskId: Long): Instant? = store.snoozeAt(taskId)
+    override fun ringsAt(taskId: Long): Instant? = listOfNotNull(store.armedAt(taskId), store.snoozeAt(taskId)).minOrNull()
 
     override fun snooze(task: Task, until: Instant): Unit = synchronized(lock) {
         store.setSnooze(task.id, until)
