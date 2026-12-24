@@ -1,6 +1,5 @@
 package app.todoloo.ui.day
 
-import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.Formats
 import app.todoloo.domain.TaskList
@@ -37,7 +36,7 @@ data class DayUiState(
     val doneLabel: String,
     /** The one quiet line of an empty day. */
     val emptyLine: String,
-    /** What swiping a row does here: "Move to tomorrow" on Today and past days, "Move to Wed 23" on a future day. */
+    /** What swiping a row to the right does here: "Move to tomorrow" on Today and past days, "Move to Wed 23" on a future day. */
     val moveLaterLabel: String,
     /** The days that get a key, in order. Always includes today and the shown day. */
     val dayKeys: List<LocalDate>,
@@ -157,6 +156,3 @@ data class DayUiState(
         }
     }
 }
-
-/** The undo bar's content: what it says and what it reverses. */
-data class UndoUi(val message: String, val completion: Completion)

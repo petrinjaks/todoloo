@@ -63,6 +63,18 @@ data class Task(
     }
 
     /**
+     * Undoes [movedTo], which made [from] out of [to] when the date was [today]: this task on
+     * the day it had then, with the days of a limited repeat as they were. What else was changed
+     * since is kept, as far as a task without a day can have it.
+     */
+    fun movedBack(from: Task, to: Task, today: LocalDate): Task {
+        val day = to.day ?: return copy(day = null)
+        // A limit that was chosen after the move has days of its own.
+        if (repeatLimit?.firstDay != from.repeatLimit?.firstDay) return movedTo(day, today)
+        return copy(day = day, repeatLimit = repeatLimit?.let { it.copy(firstDay = to.repeatLimit?.firstDay ?: it.firstDay) })
+    }
+
+    /**
      * This task with the invariants applied: the title trimmed, the reminder and repeat
      * rule dropped when there is no day, and the repeat limit dropped unless the task
      * repeats daily. Throws [IllegalArgumentException] when the title is blank.

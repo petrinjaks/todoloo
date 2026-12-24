@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.calendar.TaskCalendar
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.components.DayKeyRow
 import app.todoloo.ui.components.DialMotion
 import app.todoloo.ui.components.DialPanel
@@ -162,6 +163,7 @@ fun DayScreen(
                         onOpenTask(id)
                     },
                     onMoveLater = actions::moveLater,
+                    onDelete = actions::delete,
                 )
                 if (undo != null) {
                     UndoBar(
@@ -334,6 +336,7 @@ private fun Tasks(
     onReopen: (Long) -> Unit,
     onOpenTask: (Long) -> Unit,
     onMoveLater: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
 ) {
     Column(
         Modifier
@@ -350,8 +353,9 @@ private fun Tasks(
                             onOpen = { onOpenTask(row.id) },
                             showDivider = i < state.open.lastIndex,
                             finishing = row.id in finishing,
-                            swipeLabel = state.moveLaterLabel,
-                            onSwipe = { onMoveLater(row.id) },
+                            moveLabel = state.moveLaterLabel,
+                            onMove = { onMoveLater(row.id) },
+                            onDelete = { onDelete(row.id) },
                         )
                     }
                 }
@@ -373,6 +377,7 @@ private fun Tasks(
                             onToggle = { onReopen(row.id) },
                             onOpen = { onOpenTask(row.id) },
                             showDivider = i < state.done.lastIndex,
+                            onDelete = { onDelete(row.id) },
                         )
                     }
                 }

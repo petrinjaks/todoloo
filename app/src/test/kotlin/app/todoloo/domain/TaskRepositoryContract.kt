@@ -392,6 +392,19 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `undo leaves the next occurrence alone when the finished task was cleared`() = runTest {
+        val id = addRepeating("Water the plants", RepeatRule.Daily, time = LocalTime.of(9, 0))
+        val completion = tasks.complete(id)!!
+        tasks.clearDone(TaskList.HOME_ID)
+        scheduler.cancelled.clear()
+
+        tasks.undoComplete(completion)
+        assertNull(tasks.getTask(id))
+        assertEquals(listOf("Water the plants"), openTitles(today.plusDays(1)))
+        assertEquals(emptyList<Long>(), scheduler.cancelled)
+    }
+
+    @Test
     fun `finishing again after reopening does not duplicate the next occurrence`() = runTest {
         val id = addRepeating("Water the plants", RepeatRule.Daily)
         val firstCompletion = tasks.complete(id)!!
@@ -427,6 +440,59 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         assertNull(tasks.getTask(id))
         assertNull(tasks.observeTask(id).now())
         assertEquals(listOf(id), scheduler.cancelled)
+    }
+
+    @Test
+    fun `a deleted task is restored exactly, with its nested steps and its reminder`() = runTest {
+        val work = lists.create("Work")
+        val limited = TaskDetail(
+            Task(
+                id = 70, title = "Stretch", notes = "Slowly", listId = work, day = today, reminderTime = LocalTime.of(20, 0),
+                repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(today.minusDays(2), days = 7), position = 3,
+                createdAt = clock.instant().minusSeconds(3600),
+            ),
+            listOf(
+                Step(id = 81, taskId = 70, title = "Under legs", done = true, position = 0, parentId = 83),
+                Step(id = 82, taskId = 70, title = "Arms", done = true, position = 1),
+                Step(id = 83, taskId = 70, title = "Legs", position = 2),
+            ),
+        )
+        val finished = TaskDetail(
+            Task(id = 71, title = "Book car service", listId = null, createdAt = clock.instant().minusSeconds(60), completedAt = clock.instant()),
+            steps = emptyList(),
+        )
+        for (detail in listOf(limited, finished)) {
+            val id = detail.task.id
+            tasks.restore(detail)
+            assertEquals(detail, tasks.observeTask(id).now())
+
+            assertEquals(detail, tasks.delete(id))
+            assertNull(tasks.observeTask(id).now())
+            scheduler.synced.clear()
+            tasks.restore(detail)
+            assertEquals(detail, tasks.observeTask(id).now())
+            assertEquals(listOf(detail.task), scheduler.synced)
+        }
+    }
+
+    @Test
+    fun `a deleted task whose list is gone is restored to Home, and only once`() = runTest {
+        val work = lists.create("Work")
+        val id = add("Send the offer", listId = work)
+        val deleted = tasks.delete(id)!!
+        lists.delete(work)
+
+        tasks.restore(deleted)
+        assertEquals(TaskList.HOME_ID, tasks.getTask(id)!!.listId)
+
+        tasks.update(tasks.getTask(id)!!.copy(title = "Send the new offer"))
+        tasks.restore(deleted)
+        assertEquals("Send the new offer", tasks.getTask(id)!!.title)
+    }
+
+    @Test
+    fun `deleting a task that does not exist returns nothing to restore`() = runTest {
+        assertNull(tasks.delete(999))
     }
 
     @Test

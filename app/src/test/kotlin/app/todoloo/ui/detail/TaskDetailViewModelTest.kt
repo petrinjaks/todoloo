@@ -419,6 +419,10 @@ class TaskDetailViewModelTest {
         assertTrue(vm.addStep("Too late"))
         assertTrue(vm.state.value.missing)
         assertFalse(container.store.state.value.steps.any { it.taskId == SampleData.RENEW_PASSPORT })
+
+        container.undo.undo()
+        assertEquals("Collect it", vm.state.value.steps.last().title)
+        assertEquals(5, vm.state.value.steps.size)
     }
 
     @Test
@@ -436,6 +440,7 @@ class TaskDetailViewModelTest {
         assertTrue(vm.state.value.missing)
         assertFalse(container.store.state.value.tasks.any { it.id == SampleData.RENEW_PASSPORT })
         assertFalse(container.store.state.value.steps.any { it.taskId == SampleData.RENEW_PASSPORT })
+        assertEquals("Deleted: Renew passport", container.undo.bar.value?.message)
     }
 
     @Test

@@ -9,12 +9,12 @@ import app.todoloo.LocalAppContainer
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.components.DialPress
 import app.todoloo.ui.day.DayActions
 import app.todoloo.ui.day.DayOverlay
 import app.todoloo.ui.day.DayScreen
 import app.todoloo.ui.day.DayUiState
-import app.todoloo.ui.day.UndoUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -101,8 +101,8 @@ fun TodayAddingPreview() = DayPreview(
 fun TodayUndoPreview() = DayPreview(
     shownList = SampleData.WORK,
     prepare = { container ->
-        val completion = container.tasks.complete(11L)!!
-        UndoUi("Finished: Send the revised offer", completion)
+        container.tasks.complete(11L)
+        UndoUi("Finished: Send the revised offer") {}
     },
 )
 
@@ -137,9 +137,9 @@ internal object NoDayActions : DayActions {
     override fun showList(listId: Long?) = Unit
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
-    override fun dismissUndo() = Unit
     override fun reopen(taskId: Long) = Unit
     override fun moveLater(taskId: Long) = Unit
+    override fun delete(taskId: Long) = Unit
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit

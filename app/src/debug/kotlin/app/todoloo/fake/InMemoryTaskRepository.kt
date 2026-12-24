@@ -151,15 +151,16 @@ class InMemoryTaskRepository(
 
     override suspend fun undoComplete(completion: Completion) {
         val reopened = store.mutate { s ->
+            if (s.tasks.none { it.id == completion.taskId }) return@mutate s to null
             val nextId = completion.nextTaskId
             val tasks = s.tasks
                 .filter { it.id != nextId }
                 .map { if (it.id == completion.taskId) it.copy(completedAt = null) else it }
             val steps = s.steps.filter { it.taskId != nextId }
-            s.copy(tasks = tasks, steps = steps) to tasks.firstOrNull { it.id == completion.taskId }
-        }
+            s.copy(tasks = tasks, steps = steps) to tasks.first { it.id == completion.taskId }
+        } ?: return
         completion.nextTaskId?.let(scheduler::cancel)
-        reopened?.let(scheduler::sync)
+        scheduler.sync(reopened)
     }
 
     override suspend fun reopen(taskId: Long) {
@@ -170,14 +171,23 @@ class InMemoryTaskRepository(
         reopened?.let(scheduler::sync)
     }
 
-    override suspend fun delete(taskId: Long) {
-        store.mutate { s ->
-            s.copy(
-                tasks = s.tasks.filter { it.id != taskId },
-                steps = s.steps.filter { it.taskId != taskId },
-            ) to Unit
+    override suspend fun delete(taskId: Long): TaskDetail? {
+        val deleted = store.mutate { s ->
+            val task = s.tasks.firstOrNull { it.id == taskId } ?: return@mutate s to null
+            val (own, others) = s.steps.partition { it.taskId == taskId }
+            s.copy(tasks = s.tasks - task, steps = others) to TaskDetail(task, own.sortedBy { it.position })
         }
         scheduler.cancel(taskId)
+        return deleted
+    }
+
+    override suspend fun restore(deleted: TaskDetail) {
+        val restored = store.mutate { s ->
+            if (s.tasks.any { it.id == deleted.task.id }) return@mutate s to null
+            val task = deleted.task.copy(listId = s.existingListOrHome(deleted.task.listId))
+            s.copy(tasks = s.tasks + task, steps = s.steps + deleted.steps) to task
+        }
+        restored?.let(scheduler::sync)
     }
 
     override suspend fun clearDone(listId: Long) {

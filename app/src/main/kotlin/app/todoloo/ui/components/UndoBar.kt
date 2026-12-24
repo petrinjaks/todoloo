@@ -24,7 +24,7 @@ import app.todoloo.ui.theme.DialType
 
 /**
  * The undo bar: an ink pill, the height of a row, saying what just happened, with an
- * "Undo" key at its end. The screen decides how long it stays. TalkBack announces it.
+ * "Undo" key at its end. It stays until the caller takes it away. TalkBack announces it.
  *
  * With [onUndo] null it is a plain notice with no key ("Added to Sun 20"), in the same
  * place and shape, so the screen has one way of saying what just happened.
