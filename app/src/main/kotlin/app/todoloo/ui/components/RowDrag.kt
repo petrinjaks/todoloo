@@ -1,6 +1,7 @@
 package app.todoloo.ui.components
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Density
@@ -110,7 +113,13 @@ class RowDrag internal constructor(
 
     /** Where the held row is, and from when it is dropped until the stored rows have it there. */
     private var move: Move? by mutableStateOf(null)
-    private var stored = false
+
+    /** Whether the column is still laid out as it was before the last [move]. */
+    private var layoutIsOld = false
+    private var followLater = false
+
+    /** Whether a finger holds the [lifted] row. */
+    private var down = false
 
     /** Where the finger was put down in the column and where it is, and how far under the top of the row that was. */
     private var from = 0f
@@ -126,7 +135,12 @@ class RowDrag internal constructor(
 
     /** To be called when the stored rows have changed: forgets what they have by now. */
     internal fun forgetStored() {
-        if (stored && panels.all { arranged(it) === it }) move = null
+        if (lifted != null && rowOf(lifted) == null) {
+            // The held task was finished or deleted elsewhere.
+            down = false
+            lifted = null
+        }
+        if (!down && panels.all { arranged(it) === it }) move = null
         if (step.drag != null) step.shown(rowOf(stepRow)?.steps.orEmpty().toLines())
     }
 
@@ -164,7 +178,7 @@ class RowDrag internal constructor(
             if (panelOf(key).orEmpty().count { key.isBeside(it.key) } < 2) return false
             top = item.offset.toFloat()
             height = item.size.toFloat()
-            stored = false
+            down = true
             lifted = key
         } else {
             val steps = rowOf(key)?.steps.orEmpty()
@@ -185,11 +199,15 @@ class RowDrag internal constructor(
     internal fun end(dropped: Boolean) {
         edge.stop()
         step.end(dropped)
-        val held = lifted?.takeIf { !stored } ?: return
+        val held = lifted?.takeIf { down } ?: return
+        down = false
         val to = move?.let { placeTakenBy(it) }
         if (dropped && to != null) store(held.id, to) else if (move != null) arrange(null)
         scope.launch {
             try {
+                // The last move is laid out at the end of a frame.
+                repeat(2) { if (layoutIsOld) withFrameNanos {} }
+                if (dropped) launch { bringIntoView(held) }
                 val from = top
                 animate(0f, 1f, animationSpec = dialTween(reduce)) { part, _ ->
                     itemOf(held)?.let { top = from + (it.offset - from) * part }
@@ -198,6 +216,17 @@ class RowDrag internal constructor(
                 lifted = null
             }
         }
+    }
+
+    /** Scrolls as far as it takes to see all of a dropped row, whose place can be out of view beside a tall one. */
+    private suspend fun bringIntoView(key: RowKey) {
+        val items = list.layoutInfo.visibleItemsInfo
+        val index = indexOf(key, items) ?: return
+        val start = itemOf(key)?.offset?.toFloat()
+            ?: if (index < items.first().index) items.first().offset - height else items.last().end
+        val past = start + height - list.layoutInfo.viewportEndOffset
+        val by = if (start < 0f) start else past.coerceIn(0f, start)
+        if (by != 0f) list.animateScrollBy(by, dialTween(reduce))
     }
 
     /** Moves the row by one place, down when [down] and otherwise up, without a finger. */
@@ -214,7 +243,6 @@ class RowDrag internal constructor(
     }
 
     private fun store(taskId: Long, toId: Long) {
-        stored = true
         val dropped = move
         onReorder(taskId, toId)
         // The rows soon have it. If they never do, they are shown as they are stored.
@@ -224,52 +252,84 @@ class RowDrag internal constructor(
         }
     }
 
-    /** Shows the rows with this [move]. What is at the top of the column does not take the column along. */
-    private fun arrange(move: Move?) {
+    /**
+     * Shows the rows with this [move]. What is at the top of the column does not take the column
+     * along. When the held row had its place above that, [fromAbove], there is one row less there now.
+     */
+    private fun arrange(move: Move?, fromAbove: Boolean = false) {
         this.move = move
-        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        layoutIsOld = true
+        list.requestScrollToItem(list.firstVisibleItemIndex - (if (fromAbove) 1 else 0), list.firstVisibleItemScrollOffset)
     }
 
+    /** For the column, to know when it is laid out with the last [move]. */
+    internal val laidOut: Modifier = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layoutIsOld = false
+        if (followLater) {
+            followLater = false
+            scope.launch { follow() }
+        }
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    private val LazyListItemInfo.end: Float get() = (offset + size).toFloat()
+
     private fun itemOf(key: RowKey?): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+
+    /**
+     * The index in the column of the row with this [key]. It can be out of view, which is told from
+     * a row beside it among the [items] in view. Null when there is none.
+     */
+    private fun indexOf(key: RowKey, items: List<LazyListItemInfo>): Int? {
+        items.firstOrNull { it.key == key }?.let { return it.index }
+        val beside = items.firstOrNull { key.isBeside(it.key) } ?: return null
+        val rows = arranged(panelOf(key) ?: return null)
+        return beside.index + rows.indexOfFirst { it.key == key } - rows.indexOfFirst { it.key == beside.key }
+    }
 
     /** Takes what is held to the finger. */
     private fun follow() {
         step.held?.let { drag -> itemOf(stepRow)?.let { drag.dragTo(finger - it.offset - grab) } }
-        val held = lifted ?: return
+        val held = lifted?.takeIf { down } ?: return
+        top = finger - grab
         val group = groupOf(held) ?: return
-        val items = group.items
-        val size = items[group.held].size
-        top = (finger - grab)
-            .coerceAtMost(if (group.end == null) Float.MAX_VALUE else group.end - size)
-            .coerceAtLeast(group.start ?: -Float.MAX_VALUE)
+        val place = indexOf(held, group.rows) ?: return
+        // Rows it passes move up into its place, unless that is above what is in view: then they stay.
+        val fromAbove = place < group.rows.first().index
+        val room = if (fromAbove) 0f else height
+        if (group.end != null) top = top.coerceAtMost(group.end - room)
+        if (group.start != null) top = top.coerceAtLeast(group.start)
+        if (layoutIsOld) {
+            followLater = true
+            return
+        }
 
         // It takes the place of the last row whose middle it has passed.
-        val below = (group.last downTo group.held + 1).firstOrNull { top + size > items[it].offset + items[it].size / 2f }
-        val above = (group.first until group.held).firstOrNull { top < items[it].offset + items[it].size / 2f }
-        val passed = items[below ?: above ?: return].key as RowKey
+        val below = group.rows.lastOrNull { it.index > place && top + room > it.offset + it.size / 2f }
+        val above = group.rows.firstOrNull { it.index < place && top < it.offset + it.size / 2f }
+        val passed = (below ?: above ?: return).key as RowKey
         val next = Move(held.id, passed.id, after = below != null)
-        if (next != move) arrange(next)
+        if (next != move) arrange(next, fromAbove)
     }
 
     /**
-     * The rows in view that the held one is dragged among, from [first] to [last] of the [items]
-     * in view, with itself at [held]. [start] and [end] are where all such rows start and end, or
-     * null when more of them can be out of view.
+     * The [rows] in view among which one is dragged. Its own place can be out of view, beside a
+     * tall row. [start] and [end] are where all such rows start and end, or null when more of
+     * them can be out of view.
      */
-    private class Group(val items: List<LazyListItemInfo>, val held: Int, val first: Int, val last: Int, val start: Float?, val end: Float?)
+    private class Group(val rows: List<LazyListItemInfo>, val start: Float?, val end: Float?)
 
     private fun groupOf(key: RowKey): Group? {
         val items = list.layoutInfo.visibleItemsInfo
-        val held = items.indexOfFirst { it.key == key }
-        if (held < 0) return null
-        var first = held
-        while (first > 0 && key.isBeside(items[first - 1].key)) first--
-        var last = held
-        while (last < items.lastIndex && key.isBeside(items[last + 1].key)) last++
-        val start = items[first].offset.toFloat().takeIf { first > 0 || items[first].index == 0 }
-        val end = (items[last].offset + items[last].size).toFloat()
-            .takeIf { last < items.lastIndex || items[last].index == list.layoutInfo.totalItemsCount - 1 }
-        return Group(items, held, first, last, start, end)
+        val rows = items.filter { key.isBeside(it.key) }
+        val first = rows.firstOrNull() ?: return null
+        val last = rows.last()
+        return Group(
+            rows,
+            start = first.offset.toFloat().takeIf { first !== items.first() || first.index == 0 },
+            end = last.end.takeIf { last !== items.last() || last.index == list.layoutInfo.totalItemsCount - 1 },
+        )
     }
 
     private fun edgeSpeed(): Float {
@@ -281,7 +341,7 @@ class RowDrag internal constructor(
             start = steps + drag.top
             end = steps + drag.bottom
         } else {
-            val group = groupOf(lifted ?: return 0f) ?: return 0f
+            val group = groupOf(lifted?.takeIf { down } ?: return 0f) ?: return 0f
             start = group.start
             end = group.end
         }

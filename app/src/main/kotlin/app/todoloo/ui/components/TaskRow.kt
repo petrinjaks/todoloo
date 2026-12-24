@@ -238,6 +238,7 @@ fun TaskRow(
                 )
                 TitleAndMeta(model, looksDone, Modifier.weight(1f))
             }
+            val beside = remember(model.steps) { model.steps.beside() }
             model.steps.forEachIndexed { line, step ->
                 key(step.id) {
                     StepRow(
@@ -246,7 +247,7 @@ fun TaskRow(
                         onOpen = onOpen,
                         modifier = Modifier
                             .draggedLine(stepDrag, line, outline = 6.dp)
-                            .then(if (onReorderStep == null) Modifier else Modifier.stepMoves(model.steps, step, onReorderStep)),
+                            .then(if (onReorderStep == null) Modifier else Modifier.stepMoves(step.id, beside[step.id], onReorderStep)),
                     )
                 }
             }

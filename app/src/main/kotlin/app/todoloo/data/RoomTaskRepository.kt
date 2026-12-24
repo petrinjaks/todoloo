@@ -42,6 +42,13 @@ class RoomTaskRepository(
     private val steps = db.steps()
     private val lists = db.lists()
 
+    /**
+     * The task that was deleted last, for [restore]. It gets a new position with all the others,
+     * so that it still has its place among them. Only used in transactions.
+     */
+    @Volatile
+    private var lastDeleted: Task? = null
+
     /** "Now" at the precision the database stores, so what is written is what is read back. */
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
 
@@ -157,8 +164,11 @@ class RoomTaskRepository(
         }
 
     private suspend fun spaceOut() {
-        val positions = HandOrder.spacedOut(tasks.all().map { it.toDomain() })
-        tasks.setPositions(positions.map { (id, position) -> TaskPosition(id, position) })
+        val deleted = lastDeleted
+        val stored = tasks.all().map { it.toDomain() }
+        val positions = HandOrder.spacedOut(stored + listOfNotNull(deleted))
+        tasks.setPositions(stored.map { TaskPosition(it.id, positions.getValue(it.id)) })
+        lastDeleted = deleted?.copy(position = positions[deleted.id])
     }
 
     override suspend fun complete(taskId: Long): Completion? {
@@ -188,7 +198,9 @@ class RoomTaskRepository(
         val nextDay = Recurrence.nextDay(task, today) ?: return null
         if (tasks.openOccurrenceExists(task.title, task.listId, rule.encode(), nextDay.toEpochDay())) return null
 
-        val draft = task.copy(id = 0, day = nextDay, createdAt = now, completedAt = null)
+        val draft = task.copy(
+            id = 0, day = nextDay, position = getPlaced(task.id)?.position, createdAt = now, completedAt = null,
+        )
         val created = draft.copy(id = tasks.insert(TaskEntity.from(draft)))
         copySteps(fromTaskId = task.id, toTaskId = created.id)
         return created
@@ -226,9 +238,10 @@ class RoomTaskRepository(
 
     override suspend fun delete(taskId: Long): TaskDetail? {
         val deleted = db.withTransaction {
-            val task = getPlaced(taskId) ?: return@withTransaction null
+            val task = tasks.get(taskId) ?: return@withTransaction null
             val detail = TaskDetail(task.toDomain(), steps.forTask(taskId).map { it.toDomain() })
             tasks.delete(taskId)
+            lastDeleted = detail.task
             detail
         }
         scheduler.cancel(taskId)
@@ -238,7 +251,9 @@ class RoomTaskRepository(
     override suspend fun restore(deleted: TaskDetail) {
         val restored = db.withTransaction {
             if (tasks.get(deleted.task.id) != null) return@withTransaction null
-            val task = deleted.task.copy(listId = existingListOrHome(deleted.task.listId))
+            val place = (lastDeleted?.takeIf { it.id == deleted.task.id } ?: deleted.task).position
+            lastDeleted = null
+            val task = deleted.task.copy(listId = existingListOrHome(deleted.task.listId), position = place)
             tasks.insert(TaskEntity.from(task))
             // A step can only be stored after the one it is under.
             steps.insertAll(deleted.steps.sortedBy { it.parentId != null }.map(StepEntity::from))

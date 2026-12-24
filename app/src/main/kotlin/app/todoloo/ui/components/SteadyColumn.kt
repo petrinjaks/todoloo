@@ -56,7 +56,7 @@ fun SteadyColumn(
                 detectHoldAndDrag(onHold = { drag.hold(it.y) }, onDrag = { drag.dragTo(it.y) }, onEnd = drag::end)
             },
         ) {
-            LazyColumn(Modifier.fillMaxSize(), state, content = content)
+            LazyColumn(Modifier.fillMaxSize().then(drag.laidOut), state, content = content)
             if (drag.lifted != null) Spacer(Modifier.matchParentSize().clipToBounds().then(drag.over))
         }
     }

@@ -2,6 +2,7 @@ package app.todoloo.ui
 
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -41,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 import java.time.LocalDate
 
@@ -234,6 +236,65 @@ class DragToReorderTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h740dp-mdpi")
+    fun `at the edge a task is dragged on past others that are taller, down and up`() {
+        for (steps in listOf(1, 3, 7)) {
+            runBlocking { addMany(12, steps = { if (it in 2..11) steps else 0 }) }
+            openHome()
+            dragToEdge("Task 1", down = true)
+            assertEquals("$steps each, down", (2..12).map { "Task $it" } + "Task 1", storedToday())
+            assertTrue("it is in view", inView("Task 1"))
+            dragToEdge("Task 1", down = false)
+            assertEquals("$steps each, up", (1..12).map { "Task $it" }, storedToday())
+            assertTrue("it is in view", inView("Task 1"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-mdpi")
+    fun `a task is dragged past one that is taller than the screen, and a tall one past the others`() {
+        runBlocking { addMany(20, steps = { if (it == 2) 26 else 0 }) }
+        openHome()
+        dragToEdge("Task 1", down = true)
+        assertEquals("Task 1", storedToday().last())
+        dragToEdge("Task 1", down = false)
+        assertEquals("Task 1", storedToday().first())
+        dragToEdge("Task 2", down = true)
+        assertEquals("Task 2", storedToday().last())
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-mdpi")
+    fun `a task whose new place is behind a tall one, out of view, still follows the finger`() {
+        runBlocking { addMany(12, steps = { if (it == 8) 7 else 0 }) }
+        openHome()
+        val before = storedToday()
+        val top = places().getValue("Task 1")
+        // Not so near that it scrolls.
+        val nearBottom = list().boundsInRoot.bottom - 60f
+        hold("Task 1")
+        frameByFrame {
+            moveTo(nearBottom)
+            frames(20)
+            moveTo(top + 22f)
+            frames(20)
+        }
+        lift()
+        assertEquals("back in its place", before, storedToday())
+
+        hold("Task 1")
+        frameByFrame {
+            moveTo(nearBottom)
+            frames(20)
+            assertFalse("its place is out of view", inView("Task 1"))
+        }
+        lift()
+        assertEquals((2..8).map { "Task $it" } + "Task 1", storedToday().take(8))
+        val row = await("Task 1").boundsInRoot
+        assertEquals("all of it is in view after the drop", 44f, row.height)
+    }
+
+    @Test
     fun `the first task in view does not take the list along when it is dragged down`() {
         runBlocking { addMany(60) }
         click("Lists")
@@ -320,6 +381,30 @@ class DragToReorderTest {
     }
 
     @Test
+    fun `holding something during a slow drop animation does nothing, and works again after it`() {
+        Settings.Global.putFloat(controller.get().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 10f)
+        idle(20)
+        click("All")
+        frameByFrame {
+            hold("Call the supplier")
+            moveBy(50f)
+            send(MotionEvent.ACTION_UP)
+            frames(5)
+            hold("Pick up parcel", picked = false)
+            moveBy(60f)
+            send(MotionEvent.ACTION_UP)
+        }
+        repeat(6) { settle() }
+        val order = listOf("Send the revised offer", "Call the supplier", "Pick up parcel", "Water the plants", "Renew passport")
+        assertEquals(order, storedToday())
+        assertEquals(order, shownOf(order))
+        hold("Water the plants")
+        moveBy(-60f)
+        lift()
+        assertEquals("Water the plants", storedToday()[2])
+    }
+
+    @Test
     fun `TalkBack can move a task up and down`() {
         click("All")
         assertEquals(listOf("Move to tomorrow", "Delete", "Move down"), spokenActions("Call the supplier"))
@@ -400,11 +485,57 @@ class DragToReorderTest {
         settle()
     }
 
-    /** Adds tasks without subtasks to Home, for today. Everything else in Home goes. */
-    private suspend fun addMany(count: Int): List<Long> {
+    /** Adds tasks to Home, for today, each with as many subtasks as [steps] says. Everything else goes. */
+    private suspend fun addMany(count: Int, steps: (Int) -> Int = { 0 }): List<Long> {
         for (task in container.store.state.value.tasks) container.tasks.delete(task.id)
-        return (1..count).map { container.tasks.add(NewTask("Task $it", day = today)) }
+        return (1..count).map { n ->
+            container.tasks.add(NewTask("Task $n", day = today)).also { id ->
+                for (step in 1..steps(n)) container.tasks.addStep(id, "Step $step of $n")
+            }
+        }
     }
+
+    /** Opens the list Home, or shows it as it is now when it is open. */
+    private fun openHome() {
+        if (node("Edit") == null) {
+            click("Lists")
+            click("Home")
+        }
+        await("Task 1")
+        settle()
+    }
+
+    /** What the tasks scroll in. */
+    private fun list(): SemanticsNode =
+        nodes().first { SemanticsActions.ScrollBy in it.config && it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+
+    private fun scrolled(): Float = list().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    /** Drags the task to the edge of the list, stays there until nothing scrolls any more, and lets go. */
+    private fun dragToEdge(title: String, down: Boolean) {
+        hold(title)
+        frameByFrame {
+            moveTo(if (down) list().boundsInRoot.bottom - 5f else list().boundsInRoot.top + 5f)
+            do {
+                val before = scrolled()
+                frames(20)
+            } while (scrolled() != before)
+        }
+        lift()
+    }
+
+    /** Draws one frame every 16 ms for [block], each with its layout. Otherwise many can go by without one. */
+    private fun frameByFrame(block: () -> Unit) {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        try {
+            block()
+        } finally {
+            ShadowChoreographer.setPaused(false)
+        }
+    }
+
+    private fun frames(count: Int) = repeat(count) { idle(16) }
 
     private fun storedToday(): List<String> = container.store.state.value.tasks
         .filter { DayRules.showsOn(it, today, today) }.sortedWith(DayRules.dayOrder).map { it.title }

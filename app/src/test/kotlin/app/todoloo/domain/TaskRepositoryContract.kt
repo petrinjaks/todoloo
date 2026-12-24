@@ -167,6 +167,28 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `a new task that was deleted comes back last when the old ones got their positions since`() = runTest {
+        addOldTasks()
+        val deleted = tasks.delete(add("New"))!!
+        tasks.reorder(11, toId = 14)
+        tasks.restore(deleted)
+        assertEquals(listOf("Plain early", "Morning", "Old evening", "Evening", "Carried", "Plain late", "New"), openTitles(today))
+    }
+
+    @Test
+    fun `a deleted task comes back to its place, however often others were moved into one gap`() = runTest {
+        val order = (0..5).map { add("$it") }.toMutableList()
+        repeat(40) { round ->
+            val deleted = tasks.delete(order.removeAt(3))!!
+            tasks.reorder(order.last(), toId = order[1])
+            order.add(1, order.removeAt(order.lastIndex))
+            tasks.restore(deleted)
+            order.add(4, deleted.task.id)
+            assertEquals("round $round", order, tasks.observeOpenForDay(today, today).now().map { it.task.id })
+        }
+    }
+
+    @Test
     fun `a task moves to right after one that was behind it and right before one that was ahead`() = runTest {
         val ids = listOf("A", "B", "C", "D", "E").associateWith { add(it) }
         suspend fun move(title: String, to: String) = tasks.reorder(ids.getValue(title), ids.getValue(to))
@@ -247,6 +269,19 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         tasks.reorder(completion.nextTaskId!!, toId = c)
         tasks.undoComplete(completion)
         assertEquals(listOf("A", "B", "C"), openTitles(today))
+    }
+
+    @Test
+    fun `the next occurrence of a task from before there was an order takes its place too`() = runTest {
+        val added = clock.instant()
+        clock.advanceSeconds(3_600)
+        tasks.restore(TaskDetail(Task(20, "Daily", day = today, repeatRule = RepeatRule.Daily, createdAt = added), emptyList()))
+        tasks.restore(TaskDetail(Task(21, "Tomorrow", day = today.plusDays(1), createdAt = added.plusSeconds(9)), emptyList()))
+        val completion = tasks.complete(20)!!
+        assertEquals(listOf("Daily", "Tomorrow"), openTitles(today.plusDays(1)))
+        tasks.undoComplete(completion)
+        assertEquals(listOf("Daily"), openTitles(today))
+        assertEquals(listOf("Tomorrow"), openTitles(today.plusDays(1)))
     }
 
     @Test
@@ -590,7 +625,7 @@ abstract class TaskRepositoryContract : RepositoryContract() {
             ),
         )
         val finished = TaskDetail(
-            Task(id = 71, title = "Book car service", listId = null, position = 5, createdAt = clock.instant().minusSeconds(60), completedAt = clock.instant()),
+            Task(id = 71, title = "Book car service", listId = null, createdAt = clock.instant().minusSeconds(60), completedAt = clock.instant()),
             steps = emptyList(),
         )
         for (detail in listOf(limited, finished)) {

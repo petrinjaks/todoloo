@@ -28,6 +28,9 @@ class InMemoryTaskRepository(
     private val scheduler: ReminderScheduler,
 ) : TaskRepository {
 
+    /** The task that was deleted last, with the place it has among the others now. Only used while the store changes. */
+    private var lastDeleted: Task? = null
+
     private fun MemoryState.row(task: Task): TaskRow = TaskRow(
         task = task,
         listName = lists.firstOrNull { it.id == task.listId }?.name,
@@ -151,16 +154,19 @@ class InMemoryTaskRepository(
         if (tasks.any { it.id == taskId && it.position == null }) spacedOut() else this
 
     private fun MemoryState.spacedOut(): MemoryState {
-        val positions = HandOrder.spacedOut(tasks)
+        val positions = HandOrder.spacedOut(tasks + listOfNotNull(lastDeleted))
+        lastDeleted = lastDeleted?.let { it.copy(position = positions[it.id]) }
         return copy(tasks = tasks.map { it.copy(position = positions.getValue(it.id)) })
     }
 
     override suspend fun complete(taskId: Long): Completion? {
         val now = clock.instant()
         val today = LocalDate.now(clock)
-        val (completion, touched) = store.mutate { s ->
+        val (completion, touched) = store.mutate { state ->
+            // The next occurrence takes the place of the finished one.
+            val s = if (state.tasks.any { it.id == taskId && it.repeatRule != null }) state.placed(taskId) else state
             val task = s.tasks.firstOrNull { it.id == taskId && !it.isDone }
-                ?: return@mutate s to (null to emptyList<Task>())
+                ?: return@mutate state to (null to emptyList<Task>())
             val finished = task.copy(completedAt = now)
             var tasks = s.tasks.map { if (it.id == taskId) finished else it }
             var steps = s.steps
@@ -212,9 +218,9 @@ class InMemoryTaskRepository(
     }
 
     override suspend fun delete(taskId: Long): TaskDetail? {
-        val deleted = store.mutate { state ->
-            val s = state.placed(taskId)
+        val deleted = store.mutate { s ->
             val task = s.tasks.firstOrNull { it.id == taskId } ?: return@mutate s to null
+            lastDeleted = task
             val (own, others) = s.steps.partition { it.taskId == taskId }
             s.copy(tasks = s.tasks - task, steps = others) to TaskDetail(task, own.sortedBy { it.position })
         }
@@ -225,7 +231,9 @@ class InMemoryTaskRepository(
     override suspend fun restore(deleted: TaskDetail) {
         val restored = store.mutate { s ->
             if (s.tasks.any { it.id == deleted.task.id }) return@mutate s to null
-            val task = deleted.task.copy(listId = s.existingListOrHome(deleted.task.listId))
+            val place = (lastDeleted?.takeIf { it.id == deleted.task.id } ?: deleted.task).position
+            lastDeleted = null
+            val task = deleted.task.copy(listId = s.existingListOrHome(deleted.task.listId), position = place)
             s.copy(tasks = s.tasks + task, steps = s.steps + deleted.steps) to task
         }
         restored?.let(scheduler::sync)

@@ -74,6 +74,7 @@ import app.todoloo.ui.components.StepDrag
 import app.todoloo.ui.components.StepHold
 import app.todoloo.ui.components.StepLine
 import app.todoloo.ui.components.StepUi
+import app.todoloo.ui.components.beside
 import app.todoloo.ui.components.detectHoldAndDrag
 import app.todoloo.ui.components.draggedLine
 import app.todoloo.ui.components.rememberReduceMotion
@@ -121,6 +122,7 @@ internal fun Subtasks(state: TaskDetailUiState, actions: TaskDetailActions, scro
     // Null is the field. With one key for each line it moves among the steps as it is, focus included.
     val lines: List<StepUi?> = state.steps.toMutableList<StepUi?>().apply { add(state.newStepIndex, null) }
     val shownLines = lines.map { StepLine(it?.id, if (it == null) state.newStepParent else it.parentId) }
+    val beside = remember(state.steps) { state.steps.beside() }
     var typingIn by remember { mutableStateOf<Long?>(null) }
     val drag = rememberSheetDrag(scroll, shownLines, typingIn, actions::reorderStep)
     Column(Modifier.fillMaxWidth().then(drag.holding)) {
@@ -149,7 +151,7 @@ internal fun Subtasks(state: TaskDetailUiState, actions: TaskDetailActions, scro
                         onDelete = { actions.deleteStep(step.id) },
                         typing = typingIn == step.id,
                         onTyping = { typing -> if (typing) typingIn = step.id else if (typingIn == step.id) typingIn = null },
-                        moves = Modifier.stepMoves(state.steps, step, actions::reorderStep),
+                        moves = Modifier.stepMoves(step.id, beside[step.id], actions::reorderStep),
                         modifier = place,
                     )
                 }

@@ -152,12 +152,20 @@ private fun ContentDrawScope.heldOutline(height: Float, start: Dp, end: Dp) {
     drawRoundRect(DialColors.Ink, from, area, corner, style = Stroke(stroke))
 }
 
-/** Lets TalkBack move the [step] among the ones beside it in [steps]: [onReorder] gets the one whose place it takes. */
-fun Modifier.stepMoves(steps: List<StepUi>, step: StepUi, onReorder: (stepId: Long, toId: Long) -> Unit): Modifier {
-    val beside = steps.filter { it.parentId == step.parentId }
-    val at = beside.indexOf(step)
-    fun moveTo(other: StepUi?): (() -> Unit)? = other?.let { { onReorder(step.id, it.id) } }
-    val actions = moveActions(moveTo(beside.getOrNull(at - 1)), moveTo(beside.getOrNull(at + 1)))
+/** The steps right before and after one that are beside it, or null where there is none. */
+class StepsBeside(val before: Long?, val after: Long?)
+
+/** For each of these steps by its id. */
+fun List<StepUi>.beside(): Map<Long, StepsBeside> = buildMap {
+    for (steps in this@beside.groupBy { it.parentId }.values) {
+        steps.forEachIndexed { i, step -> put(step.id, StepsBeside(steps.getOrNull(i - 1)?.id, steps.getOrNull(i + 1)?.id)) }
+    }
+}
+
+/** Lets TalkBack move the step [stepId] to the place of one [beside] it: [onReorder] gets that one. */
+fun Modifier.stepMoves(stepId: Long, beside: StepsBeside?, onReorder: (stepId: Long, toId: Long) -> Unit): Modifier {
+    fun moveTo(other: Long?): (() -> Unit)? = other?.let { { onReorder(stepId, it) } }
+    val actions = moveActions(moveTo(beside?.before), moveTo(beside?.after))
     return if (actions.isEmpty()) this else semantics { customActions = actions }
 }
 
