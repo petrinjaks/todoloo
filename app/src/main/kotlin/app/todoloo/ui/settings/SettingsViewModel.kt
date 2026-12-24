@@ -67,15 +67,15 @@ data class SettingsUiState(
             backup = backup,
         )
 
-        /** "2 lists, 12 tasks and 4 steps" */
+        /** "2 lists, 12 tasks and 4 subtasks" */
         fun describe(summary: BackupSummary): String =
-            "${Words.count(summary.lists, "list")}, ${Words.count(summary.tasks, "task")} and ${Words.count(summary.steps, "step")}"
+            "${Words.count(summary.lists, "list")}, ${Words.count(summary.tasks, "task")} and ${Words.count(summary.steps, "subtask")}"
 
         /** "Replace everything with this backup? It holds 34 tasks in 4 lists. ..." */
         fun importQuestion(summary: BackupSummary) = ImportQuestion(
             title = "Replace everything with this backup?",
             message = "It holds ${Words.count(summary.tasks, "task")} in ${Words.count(summary.lists, "list")}. " +
-                "Every task, list and step now in the app is replaced. This cannot be undone.",
+                "Every task, list and subtask now in the app is replaced. This cannot be undone.",
         )
     }
 }

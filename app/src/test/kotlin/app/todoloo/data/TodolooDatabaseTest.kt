@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
@@ -85,12 +86,9 @@ class TodolooDatabaseTest {
         data.tasks.update(data.tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily))
         val clothes = data.tasks.addStep(id, "Clothes")
         val papers = data.tasks.addStep(id, "Papers")
-        data.database.steps().insertAll(
-            listOf(
-                StepEntity(taskId = id, title = "Passport", done = true, position = 0, parentId = papers),
-                StepEntity(taskId = id, title = "Socks", done = false, position = 0, parentId = clothes),
-            ),
-        )
+        val passport = data.tasks.addStep(id, "Passport", StepPlace(parentId = papers))
+        data.tasks.addStep(id, "Socks", StepPlace(parentId = clothes))
+        data.tasks.setStepDone(passport, done = true)
 
         val next = data.database.steps().forTask(data.tasks.complete(id)!!.nextTaskId!!)
         val titles = next.associate { it.id to it.title }

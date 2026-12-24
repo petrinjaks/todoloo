@@ -42,7 +42,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-/** The detail sheet laid out with the keyboard open: its buttons, its scrolling fields, and closing it. */
+/** The detail sheet laid out with the keyboard open: its buttons, its scrolling fields, typing subtasks, and closing it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h720dp-mdpi")
 class TaskDetailSheetKeyboardTest {
@@ -161,6 +161,129 @@ class TaskDetailSheetKeyboardTest {
         assertEquals(before + "Buy stamps", stepTitles())
     }
 
+    @Test
+    fun `typed text is saved at once when a picker takes the place of the fields`() {
+        showRoute()
+        fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        fun notes() = container.store.state.value.tasks.single { it.id == id }.notes
+        node("Notes", field = true)!!.config[SemanticsActions.SetText].action!!(AnnotatedString("Two photos"))
+        idle()
+        assertEquals("Old passport expires in March.", notes())
+        node("Pick a time")!!.config[SemanticsActions.OnClick].action!!()
+        idle()
+        assertEquals("Two photos", notes())
+    }
+
+    @Test
+    fun `Enter goes on to the next subtask, after a new one and from one that is there`() {
+        showRoute()
+        assertEquals(listOf("Get new photos", "Fill in the form", "Pay the fee", "Book the appointment", FIELD), lines())
+
+        focus("Fill in the form")
+        enter("Fill in the form")
+        assertEquals(listOf("Get new photos", "Fill in the form", FIELD, "Pay the fee", "Book the appointment"), lines())
+        for (title in listOf("Sign it", "Copy it")) {
+            assertTrue("the field has the focus", isFocused(FIELD))
+            typeStep(title)
+            enter(FIELD)
+        }
+
+        assertEquals(
+            listOf("Get new photos", "Fill in the form", "Sign it", "Copy it", FIELD, "Pay the fee", "Book the appointment"),
+            lines(),
+        )
+        assertTrue("the field has the focus", isFocused(FIELD))
+    }
+
+    @Test
+    fun `the plus of a subtask adds under it, and Enter on an empty line leads back out`() {
+        showRoute()
+        clickKey("Add a subtask under Fill in the form")
+        assertTrue("the field has the focus", isFocused(FIELD))
+        typeStep("Find the old number")
+        enter(FIELD)
+        assertEquals(listOf("Fill in the form", "Find the old number", FIELD, "Pay the fee"), lines().subList(1, 5))
+        assertTrue("further in", left("Find the old number") > left("Fill in the form"))
+        assertEquals(left("Find the old number"), left(FIELD))
+
+        enter(FIELD)
+        assertTrue("the field has the focus", isFocused(FIELD))
+        assertEquals(left("Fill in the form"), left(FIELD))
+        typeStep("Sign it")
+        enter(FIELD)
+        assertEquals(listOf("Fill in the form", "Find the old number", "Sign it", FIELD, "Pay the fee"), lines().subList(1, 6))
+        assertEquals(left("Fill in the form"), left("Sign it"))
+    }
+
+    @Test
+    fun `text typed for one place is added there when the field goes to another`() {
+        showRoute()
+        focus(FIELD)
+        typeStep("Buy stamps")
+        focus("Get new photos")
+        enter("Get new photos")
+        assertEquals(listOf("Get new photos", FIELD, "Fill in the form", "Pay the fee", "Book the appointment", "Buy stamps"), lines())
+        assertEquals("", typedStep())
+    }
+
+    @Test
+    fun `an empty field goes back to the end when it is left`() {
+        showRoute()
+        focus("Get new photos")
+        enter("Get new photos")
+        focus("Pay the fee")
+        assertEquals(FIELD, lines().last())
+        assertTrue(isFocused("Pay the fee"))
+    }
+
+    @Test
+    fun `a subtask being typed under another is there after a rotation`() {
+        showRoute()
+        clickKey("Add a subtask under Get new photos")
+        typeStep("Passport size")
+        controller.recreate()
+        showRoute()
+        assertEquals("Passport size", typedStep())
+        assertEquals(1, lines().indexOf(FIELD))
+        click("Done")
+        assertEquals("Passport size", stepTitles()[4])
+        assertEquals(100L, runBlocking { container.tasks.observeTask(id).first()!!.steps.single { it.title == "Passport size" }.parentId })
+    }
+
+    /** The titles of the subtasks from top to bottom, with [FIELD] for the field of the next one. */
+    private fun lines(): List<String> = subtaskFields().sortedBy { it.positionInRoot.y }.map(::title)
+
+    private fun subtaskFields(): List<SemanticsNode> =
+        (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).filter { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == "Subtask" || it == FIELD }
+        }
+
+    private fun title(field: SemanticsNode): String =
+        if (field.config[SemanticsProperties.ContentDescription] == listOf(FIELD)) FIELD else field.config[SemanticsProperties.EditableText].text
+
+    private fun subtask(title: String): SemanticsNode = subtaskFields().single { title(it) == title }
+
+    private fun left(title: String): Float = subtask(title).positionInRoot.x
+
+    private fun isFocused(title: String): Boolean = subtask(title).config.getOrNull(SemanticsProperties.Focused) == true
+
+    private fun focus(title: String) {
+        assertTrue(checkNotNull(subtask(title).config.getOrNull(SemanticsActions.OnClick)?.action)())
+        settle()
+        assertTrue("$title has the focus", isFocused(title))
+    }
+
+    /** The keyboard's action key in the field of [title]. */
+    private fun enter(title: String) {
+        assertTrue(checkNotNull(subtask(title).config.getOrNull(SemanticsActions.OnImeAction)?.action)())
+        settle()
+    }
+
+    private fun clickKey(description: String) {
+        assertTrue(checkNotNull(node(description, field = true)?.config?.getOrNull(SemanticsActions.OnClick)?.action)())
+        settle()
+    }
+
     /** The sheet as the app shows it, with its own view model, until it is closed. */
     private fun showRoute() {
         activity.setContent {
@@ -172,13 +295,13 @@ class TaskDetailSheetKeyboardTest {
     }
 
     private fun typeStep(title: String) {
-        val setText = checkNotNull(node("Add a step", field = true)?.config?.getOrNull(SemanticsActions.SetText)?.action)
+        val setText = checkNotNull(node("Add a subtask", field = true)?.config?.getOrNull(SemanticsActions.SetText)?.action)
         assertTrue(setText(AnnotatedString(title)))
         settle()
     }
 
     private fun typedStep(): String? =
-        node("Add a step", field = true)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+        node("Add a subtask", field = true)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
 
     private fun stepTitles(): List<String> =
         runBlocking { container.tasks.observeTask(id).first()!!.steps.map { it.title } }
@@ -243,5 +366,8 @@ class TaskDetailSheetKeyboardTest {
     private companion object {
         /** The keyboard's height in pixels, which are dp here. */
         const val KEYBOARD = 300
+
+        /** What the field for the next subtask is called. */
+        const val FIELD = "Add a subtask"
     }
 }

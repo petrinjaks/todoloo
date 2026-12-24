@@ -27,10 +27,9 @@ data class CalendarEvent(
 
         /**
          * The event for [detail] on a phone in [zone], or null when the task has no day. It
-         * starts at the reminder time, or takes the whole day without one. [typedStep] is a
-         * step that is still being typed; it goes last.
+         * starts at the reminder time, or takes the whole day without one.
          */
-        fun of(detail: TaskDetail, typedStep: String, zone: ZoneId): CalendarEvent? {
+        fun of(detail: TaskDetail, zone: ZoneId): CalendarEvent? {
             val task = detail.task
             val day = task.day ?: return null
             val time = task.reminderTime
@@ -43,7 +42,7 @@ data class CalendarEvent(
             }
             return CalendarEvent(
                 title = task.title,
-                description = listOf(task.notes.trim(), stepLines(detail.steps, typedStep.trim()))
+                description = listOf(task.notes.trim(), stepLines(detail.steps))
                     .filter { it.isNotEmpty() }
                     .joinToString("\n\n"),
                 allDay = time == null,
@@ -56,16 +55,8 @@ data class CalendarEvent(
          * The two levels have different marks as well as an indent, since some calendar apps
          * drop spaces at the start of a line.
          */
-        private fun stepLines(steps: List<Step>, typedStep: String): String {
-            val under = steps.groupBy { it.parentId }
-            return buildList {
-                under[null].orEmpty().forEach { step ->
-                    add("• ${step.words()}")
-                    under[step.id].orEmpty().forEach { add("    – ${it.words()}") }
-                }
-                if (typedStep.isNotEmpty()) add("• $typedStep")
-            }.joinToString("\n")
-        }
+        private fun stepLines(steps: List<Step>): String =
+            steps.outline().joinToString("\n") { (if (it.parentId == null) "• " else "    – ") + it.words() }
 
         private fun Step.words(): String = if (done) "$title (done)" else title
     }

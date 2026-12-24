@@ -1,13 +1,16 @@
 package app.todoloo.ui.detail
 
+import androidx.lifecycle.SavedStateHandle
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.fake.InMemoryAppContainer
+import app.todoloo.fake.RecordingReminderScheduler
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.StepUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import kotlinx.coroutines.Dispatchers
@@ -57,9 +60,11 @@ class TaskDetailViewModelTest {
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher) { body() }
 
     /** The sheet's view model with the sheet collecting its state, as when it is open. */
-    private fun TestScope.vm(id: Long = SampleData.RENEW_PASSPORT) = TaskDetailViewModel(container, id).also { vm ->
-        backgroundScope.launch { vm.state.collect {} }
-    }
+    private fun TestScope.vm(id: Long = SampleData.RENEW_PASSPORT, saved: SavedStateHandle = SavedStateHandle()) =
+        TaskDetailViewModel(container, id, saved).also { vm -> backgroundScope.launch { vm.state.collect {} } }
+
+    /** Long enough for typed text to be saved. */
+    private fun TestScope.pauseTyping() = advanceTimeBy(501)
 
     private fun task(id: Long): Task = container.store.state.value.tasks.single { it.id == id }
 
@@ -97,9 +102,49 @@ class TaskDetailViewModelTest {
     fun `the title is saved as typed, but never blank`() = test {
         val vm = vm()
         vm.setTitle("Renew passport now ")
+        pauseTyping()
         assertEquals("Renew passport now", task(SampleData.RENEW_PASSPORT).title)
         vm.setTitle("   ")
+        pauseTyping()
         assertEquals("Renew passport now", task(SampleData.RENEW_PASSPORT).title)
+    }
+
+    @Test
+    fun `typed text is saved once, when the typing pauses`() = test {
+        val vm = vm()
+        val writes = (container.reminders as RecordingReminderScheduler).synced
+        writes.clear()
+        for (end in 1.."Photos".length) {
+            vm.setNotes("Photos".take(end))
+            vm.renameStep(102L, "Pay it".take(end))
+            advanceTimeBy(400)
+        }
+        assertEquals("nothing is written while typing", emptyList<Task>(), writes)
+        assertEquals("Pay the fee", vm.state.value.steps.single { it.id == 102L }.title)
+
+        advanceTimeBy(101)
+        assertEquals(listOf("Photos"), writes.map { it.notes })
+        assertEquals("Pay it", vm.state.value.steps.single { it.id == 102L }.title)
+    }
+
+    @Test
+    fun `typed text is saved before any other change, and when the sheet closes`() = test {
+        val vm = vm()
+        vm.renameStep(102L, "Pay it")
+        vm.setNotes("Photos")
+        vm.setStepDone(102L, done = true)
+        assertEquals("Photos", vm.state.value.notes)
+        assertEquals(StepUi(102L, "Pay it", done = true), vm.state.value.steps.single { it.id == 102L })
+
+        vm.setTitle("Renew it")
+        assertEquals("Renew it", vm.calendarEvent()!!.title)
+        vm.setTitle("Renew it now")
+        vm.sheetClosed()
+        assertEquals("Renew it now", task(SampleData.RENEW_PASSPORT).title)
+        vm.setTitle("Renew it tomorrow")
+        vm.deleteTask()
+        container.undo.undo()
+        assertEquals("Renew it tomorrow", task(SampleData.RENEW_PASSPORT).title)
     }
 
     @Test
@@ -220,6 +265,7 @@ class TaskDetailViewModelTest {
         val vm = TaskDetailViewModel(container, SampleData.RENEW_PASSPORT)
         val shown = backgroundScope.launch { vm.state.collect {} }
         vm.setNotes("Written just before closing")
+        vm.sheetClosed()
         shown.cancel()
         advanceTimeBy(5_100)
         assertEquals("Written just before closing", task(SampleData.RENEW_PASSPORT).notes)
@@ -366,9 +412,9 @@ class TaskDetailViewModelTest {
     @Test
     fun `steps can be checked, unchecked, added, renamed and deleted`() = test {
         val vm = vm()
-        vm.toggleStep(102L)
+        vm.setStepDone(102L, done = true)
         assertTrue(vm.state.value.steps.single { it.id == 102L }.done)
-        vm.toggleStep(100L)
+        vm.setStepDone(100L, done = false)
         assertFalse(vm.state.value.steps.single { it.id == 100L }.done)
 
         assertFalse(vm.addStep("  "))
@@ -376,13 +422,124 @@ class TaskDetailViewModelTest {
         assertEquals("Collect it", vm.state.value.steps.last().title)
 
         vm.renameStep(103L, "Book the appointment online")
+        pauseTyping()
         assertEquals("Book the appointment online", vm.state.value.steps.single { it.id == 103L }.title)
         vm.renameStep(103L, " ")
+        pauseTyping()
         assertEquals("Book the appointment online", vm.state.value.steps.single { it.id == 103L }.title)
 
         vm.deleteStep(101L)
         assertFalse(vm.state.value.steps.any { it.id == 101L })
         assertEquals(4, vm.state.value.steps.size)
+    }
+
+    /** The steps as listed, those under another step with a dash, and "|" where the one being typed is. */
+    private fun TaskDetailViewModel.lines(): List<String> = state.value.run {
+        fun line(title: String, nested: Boolean) = if (nested) "- $title" else title
+        steps.map { line(it.title, it.nested) }.toMutableList().apply { add(newStepIndex, line("|", newStepParent != null)) }
+    }
+
+    @Test
+    fun `the next step goes after the one it was asked from, and stays there for the ones after`() = test {
+        val vm = vm()
+        assertEquals(listOf("Get new photos", "Fill in the form", "Pay the fee", "Book the appointment", "|"), vm.lines())
+
+        vm.typeStepAfter(101L)
+        assertEquals(listOf("Get new photos", "Fill in the form", "|", "Pay the fee", "Book the appointment"), vm.lines())
+        vm.addStep("Sign it")
+        vm.addStep("Copy it")
+        assertEquals(
+            listOf("Get new photos", "Fill in the form", "Sign it", "Copy it", "|", "Pay the fee", "Book the appointment"),
+            vm.lines(),
+        )
+
+        vm.typeStepAfter(103L)
+        assertEquals("|", vm.lines().last())
+        vm.typeStepAfter(100L)
+        vm.typeStepLast()
+        assertEquals("|", vm.lines().last())
+    }
+
+    @Test
+    fun `steps can be put under a step, and the next ones there too, until the way back out`() = test {
+        val vm = vm()
+        vm.typeStepUnder(101L)
+        vm.addStep("Find the old number")
+        vm.addStep("Sign it")
+        assertEquals(
+            listOf("Get new photos", "Fill in the form", "- Find the old number", "- Sign it", "- |", "Pay the fee", "Book the appointment"),
+            vm.lines(),
+        )
+
+        vm.typeStepAfter(vm.state.value.steps.single { it.title == "Find the old number" }.id)
+        vm.addStep("Copy it")
+        assertEquals(listOf("- Find the old number", "- Copy it", "- |", "- Sign it", "Pay the fee"), vm.lines().subList(2, 7))
+
+        vm.typeStepAfter(101L)
+        assertEquals(listOf("- Sign it", "|", "Pay the fee"), vm.lines().subList(4, 7))
+    }
+
+    @Test
+    fun `ticking a step ticks the ones under it, but never the task`() = test {
+        val vm = vm()
+        vm.typeStepUnder(102L)
+        vm.addStep("Find the card")
+        vm.setStepDone(102L, done = true)
+        assertTrue(vm.state.value.steps.single { it.title == "Find the card" }.done)
+        vm.setStepDone(103L, done = true)
+        assertTrue(vm.state.value.steps.all { it.done })
+        assertNull(task(SampleData.RENEW_PASSPORT).completedAt)
+    }
+
+    @Test
+    fun `when the step it was going under is deleted, a step being typed goes last`() = test {
+        val vm = vm()
+        vm.typeStepUnder(101L)
+        vm.newStep = "Sign it"
+        vm.deleteStep(101L)
+        assertEquals(listOf("Get new photos", "Pay the fee", "Book the appointment", "|"), vm.lines())
+        vm.sheetClosed()
+        assertEquals(listOf("Get new photos", "Pay the fee", "Book the appointment", "Sign it", "|"), vm.lines())
+    }
+
+    @Test
+    fun `a step being typed is added where it was when the sheet closes, and the next time it starts last`() = test {
+        val vm = vm()
+        vm.typeStepUnder(100L)
+        vm.newStep = "Passport size"
+        vm.sheetClosed()
+        assertEquals(listOf("Get new photos", "- Passport size", "Fill in the form", "Pay the fee", "Book the appointment", "|"), vm.lines())
+    }
+
+    @Test
+    fun `a step being typed is still there, at its place, after Android ended the app`() = test {
+        val saved = SavedStateHandle()
+        vm(saved = saved).run {
+            typeStepAfter(100L)
+            newStep = "Buy stam"
+        }
+        val vm = vm(saved = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
+        assertEquals("Buy stam", vm.newStep)
+        assertEquals(listOf("Get new photos", "|", "Fill in the form"), vm.lines().take(3))
+    }
+
+    @Test
+    fun `the calendar event has the step being typed at its place`() = test {
+        val vm = vm()
+        vm.typeStepUnder(100L)
+        vm.newStep = " Passport size "
+        assertEquals(
+            """
+            Old passport expires in March.
+
+            • Get new photos (done)
+                – Passport size
+            • Fill in the form (done)
+            • Pay the fee
+            • Book the appointment
+            """.trimIndent(),
+            vm.calendarEvent()!!.description,
+        )
     }
 
     @Test
@@ -413,6 +570,7 @@ class TaskDetailViewModelTest {
     @Test
     fun `a step still being typed goes with a deleted task`() = test {
         val vm = vm()
+        vm.typeStepUnder(100L)
         vm.newStep = "Collect it"
         vm.deleteTask()
         vm.sheetClosed()
@@ -421,14 +579,14 @@ class TaskDetailViewModelTest {
         assertFalse(container.store.state.value.steps.any { it.taskId == SampleData.RENEW_PASSPORT })
 
         container.undo.undo()
-        assertEquals("Collect it", vm.state.value.steps.last().title)
-        assertEquals(5, vm.state.value.steps.size)
+        assertEquals(listOf("Get new photos", "- Collect it", "Fill in the form", "Pay the fee", "Book the appointment", "|"), vm.lines())
     }
 
     @Test
     fun `notes are saved as typed`() = test {
         val vm = vm()
         vm.setNotes("Old passport expires in March.\nPhotos at the chemist.")
+        pauseTyping()
         assertEquals("Old passport expires in March.\nPhotos at the chemist.", task(SampleData.RENEW_PASSPORT).notes)
         assertEquals("Old passport expires in March.\nPhotos at the chemist.", vm.state.value.notes)
     }

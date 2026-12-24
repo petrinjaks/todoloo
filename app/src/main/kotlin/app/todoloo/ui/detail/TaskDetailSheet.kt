@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.RepeatLimit
@@ -92,7 +93,9 @@ fun TaskDetailRoute(
     onReminderChosen: (LocalTime) -> Unit,
 ) {
     val container = LocalAppContainer.current
-    val viewModel: TaskDetailViewModel = viewModel(key = "task-$taskId") { TaskDetailViewModel(container, taskId) }
+    val viewModel: TaskDetailViewModel = viewModel(key = "task-$taskId") {
+        TaskDetailViewModel(container, taskId, createSavedStateHandle())
+    }
     // After a while in another app, such as the calendar, the state starts over as not loaded.
     // Leaving that out keeps the open sheet as it was.
     val loadedState = remember(viewModel) { viewModel.state.filter { it.loaded } }
@@ -120,10 +123,10 @@ fun TaskDetailRoute(
 enum class DetailMode { Fields, PickDay, PickTime }
 
 /**
- * The detail sheet: the title, editable in place;
+ * The detail sheet: the title and the steps under it, editable in place;
  * Day (with "Add to calendar" when the task has one), Reminder, Repeats and List as chip
- * rows; the steps; the notes; and, fixed under them, "Delete task" and "Done". Every
- * change is saved as it is made; "Done", back and a tap outside close it.
+ * rows; the notes; and, fixed under them, "Delete task" and "Done". Every
+ * change is saved without asking; "Done", back and a tap outside close it.
  * "Delete task" does not ask: the screen under the sheet shows the undo bar.
  * The calendar and the time picker replace the fields inside the same sheet, and back
  * returns from them to the fields.
@@ -193,7 +196,10 @@ private fun Fields(
     onPickDay: () -> Unit,
     onPickTime: () -> Unit,
 ) {
+    DisposableEffect(actions) { onDispose { actions.saveTypedNow() } }
+
     TitleField(state.taskId, state.title, actions::setTitle)
+    Subtasks(state, actions)
 
     DayLabel(hasDay = state.day != null, event = actions::calendarEvent)
     ChipRow {
@@ -246,19 +252,6 @@ private fun Fields(
         }
     }
 
-    SheetLabel("Steps")
-    state.steps.forEach { step ->
-        key(step.id) {
-            EditableStep(
-                step = step,
-                onToggle = { actions.toggleStep(step.id) },
-                onRename = { actions.renameStep(step.id, it) },
-                onDelete = { actions.deleteStep(step.id) },
-            )
-        }
-    }
-    AddStepField(state.taskId, state.steps.size, actions)
-
     SheetLabel("Notes")
     NotesField(state.taskId, state.notes, actions::setNotes)
 }
@@ -268,7 +261,7 @@ private fun Fields(
  * starting text). The field is the owner's; the stored value never overwrites it.
  */
 @Composable
-private fun SaveAsTyped(field: TextFieldState, onChange: (String) -> Unit) {
+internal fun SaveAsTyped(field: TextFieldState, onChange: (String) -> Unit) {
     val latest by rememberUpdatedState(onChange)
     LaunchedEffect(field) {
         snapshotFlow { field.text.toString() }.drop(1).collect { latest(it) }
@@ -336,116 +329,6 @@ private fun DaysStepper(n: Int, range: IntRange, label: (Int) -> String, onChang
             modifier = Modifier.padding(start = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
-}
-
-/**
- * A step: the small check circle and its title, which can be edited in place. While the
- * title is being edited a round key at the end deletes the step.
- */
-@Composable
-private fun EditableStep(
-    step: StepUi,
-    onToggle: () -> Unit,
-    onRename: (String) -> Unit,
-    onDelete: () -> Unit,
-) {
-    val field = rememberTextFieldState(step.title)
-    SaveAsTyped(field, onRename)
-    var focused by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
-    Row(
-        modifier = Modifier.fillMaxWidth().height(DialDimens.StepRowHeight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Shifted left so the circle lines up with the labels, as StepRow does.
-        CheckTarget(
-            checked = step.done,
-            label = step.title,
-            onToggle = onToggle,
-            targetSize = DialDimens.StepRowHeight,
-            size = CheckSize.Step,
-            modifier = Modifier.offset(x = (-10).dp),
-        )
-        Box(Modifier.weight(1f).offset(x = (-10).dp)) {
-            OneLineField(
-                field = field,
-                style = DialType.Step.copy(
-                    color = if (step.done) DialColors.Done else DialColors.Ink,
-                    textDecoration = if (step.done) TextDecoration.LineThrough else null,
-                ),
-                placeholder = null,
-                description = "Step",
-                onDone = { focusManager.clearFocus() },
-                modifier = Modifier.onFocusChanged { focused = it.isFocused },
-            )
-        }
-        if (focused) {
-            GlyphKey(KeyGlyph.Close, "Delete step", onClick = onDelete, fill = DialColors.Housing, size = 28.dp)
-        }
-    }
-}
-
-/**
- * "Add a step": the keyboard's action key adds it and stays open for the next one. Each
- * new step pushes the field down, so it is scrolled back into view while it has focus.
- * What is typed is kept in [TaskDetailActions.newStep] until it is added.
- */
-@Composable
-private fun AddStepField(taskId: Long, stepCount: Int, actions: TaskDetailActions) {
-    val field = key(taskId) { rememberTextFieldState(actions.newStep) }
-    LaunchedEffect(field) {
-        snapshotFlow { field.text.toString() }.collect { actions.newStep = it }
-    }
-    val inView = remember { BringIntoViewRequester() }
-    var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(stepCount) {
-        if (focused) inView.bringIntoView()
-    }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(DialDimens.StepRowHeight)
-            .bringIntoViewRequester(inView),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        OneLineField(
-            field = field,
-            style = DialType.Step,
-            placeholder = "Add a step",
-            description = "Add a step",
-            onDone = { if (actions.addStep(field.text.toString())) field.clearText() },
-            modifier = Modifier.padding(start = 2.dp).onFocusChanged { focused = it.isFocused },
-        )
-    }
-}
-
-@Composable
-private fun OneLineField(
-    field: TextFieldState,
-    style: TextStyle,
-    placeholder: String?,
-    description: String,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BasicTextField(
-        state = field,
-        textStyle = style,
-        cursorBrush = SolidColor(DialColors.Ink),
-        lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        // Not calling the default action keeps the keyboard open.
-        onKeyboardAction = KeyboardActionHandler { onDone() },
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = description },
-        decorator = TextFieldDecorator { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (placeholder != null && field.text.isEmpty()) DialText(placeholder, style, color = DialColors.Muted)
-                inner()
-            }
-        },
-    )
 }
 
 /** The notes: several lines on the housing colour. */

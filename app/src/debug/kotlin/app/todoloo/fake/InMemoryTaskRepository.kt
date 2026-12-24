@@ -7,6 +7,7 @@ import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
 import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.Step
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
@@ -25,16 +26,11 @@ class InMemoryTaskRepository(
     private val scheduler: ReminderScheduler,
 ) : TaskRepository {
 
-    private fun MemoryState.row(task: Task): TaskRow {
-        val list = lists.firstOrNull { it.id == task.listId }
-        val own = steps.filter { it.taskId == task.id }
-        return TaskRow(
-            task = task,
-            listName = list?.name,
-            stepsDone = own.count { it.done },
-            stepsTotal = own.size,
-        )
-    }
+    private fun MemoryState.row(task: Task): TaskRow = TaskRow(
+        task = task,
+        listName = lists.firstOrNull { it.id == task.listId }?.name,
+        steps = if (task.isDone) emptyList() else steps.filter { it.taskId == task.id }.sortedBy { it.position },
+    )
 
     private fun MemoryState.existingListOrHome(listId: Long?): Long? =
         if (listId == null || lists.any { it.id == listId }) listId else TaskList.HOME_ID
@@ -201,24 +197,34 @@ class InMemoryTaskRepository(
         removed.forEach(scheduler::cancel)
     }
 
-    override suspend fun addStep(taskId: Long, title: String): Long {
+    override suspend fun addStep(taskId: Long, title: String, place: StepPlace): Long {
         val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
         return store.mutate { s ->
             require(s.tasks.any { it.id == taskId }) { "There is no task $taskId" }
-            val position = (s.steps.filter { it.taskId == taskId }.maxOfOrNull { it.position } ?: -1) + 1
-            val step = Step(id = nextId(), taskId = taskId, title = clean, position = position)
-            s.copy(steps = s.steps + step) to step.id
+            val others = s.steps.filter { it.taskId == taskId }
+            val (parentId, beforeId) = place.within(others)
+            val before = others.firstOrNull { it.id == beforeId }
+            val position = before?.position ?: ((others.maxOfOrNull { it.position } ?: -1) + 1)
+            val step = Step(id = nextId(), taskId = taskId, title = clean, position = position, parentId = parentId)
+            val moved = if (before == null) {
+                s.steps
+            } else {
+                s.steps.map { if (it.taskId == taskId && it.position >= position) it.copy(position = it.position + 1) else it }
+            }
+            s.copy(steps = moved + step) to step.id
         }
     }
 
-    override suspend fun updateStep(step: Step) {
-        val clean = step.title.trim()
+    override suspend fun renameStep(stepId: Long, title: String) {
+        val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
+        store.mutate { s -> s.copy(steps = s.steps.map { if (it.id == stepId) it.copy(title = clean) else it }) to Unit }
+    }
+
+    override suspend fun setStepDone(stepId: Long, done: Boolean) {
         store.mutate { s ->
-            s.copy(
-                steps = s.steps.map { if (it.id == step.id) it.copy(title = clean, done = step.done) else it },
-            ) to Unit
+            s.copy(steps = s.steps.map { if (it.id == stepId || (done && it.parentId == stepId)) it.copy(done = done) else it }) to Unit
         }
     }
 

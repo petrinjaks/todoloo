@@ -8,6 +8,7 @@ import app.todoloo.ui.common.Words
 import app.todoloo.ui.components.ListKeyModel
 import app.todoloo.ui.components.TaskRowModel
 import app.todoloo.ui.components.listMark
+import app.todoloo.ui.components.toUi
 import java.time.LocalDate
 
 /**
@@ -148,10 +149,10 @@ data class DayUiState(
                 done = task.isDone,
                 carriedTag = DayRules.carriedFrom(task, shownDay, today)?.let { DayRules.carriedLabel(it, today) },
                 repeatLabel = task.repeatRule?.shortLabel,
-                stepsLabel = if (row.stepsTotal > 0) "${row.stepsDone} of ${row.stepsTotal}" else null,
                 listName = row.listName.takeIf { showList },
                 time = task.reminderTime?.let(Formats::time),
                 reminderLive = DayRules.reminderIsLive(task, shownDay),
+                steps = row.steps.toUi(),
             )
         }
     }

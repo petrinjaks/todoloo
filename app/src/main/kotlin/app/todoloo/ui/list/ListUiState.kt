@@ -7,6 +7,7 @@ import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRow
 import app.todoloo.ui.common.Words
 import app.todoloo.ui.components.TaskRowModel
+import app.todoloo.ui.components.toUi
 import java.time.LocalDate
 
 /** One row of a list screen: what it draws, and what swiping it to the right does. */
@@ -126,11 +127,11 @@ data class ListUiState(
                 title = task.title,
                 done = task.isDone,
                 repeatLabel = task.repeatRule?.shortLabel,
-                stepsLabel = if (row.stepsTotal > 0) "${row.stepsDone} of ${row.stepsTotal}" else null,
                 listName = row.listName.takeIf { showList },
                 dayLabel = if (showDay && day != null) Formats.relativeDay(day, today) else null,
                 time = task.reminderTime?.let(Formats::time),
                 reminderLive = day != null && !day.isBefore(today) && DayRules.reminderIsLive(task, day),
+                steps = row.steps.toUi(),
             )
         }
 

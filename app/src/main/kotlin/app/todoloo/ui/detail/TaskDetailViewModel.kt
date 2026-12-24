@@ -1,5 +1,6 @@
 package app.todoloo.ui.detail
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
@@ -8,11 +9,14 @@ import app.todoloo.domain.DayRules
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
-import app.todoloo.domain.Step
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
+import app.todoloo.domain.withNew
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +33,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** What the task detail sheet can ask for. Every change is saved at once. */
+/** What the task detail sheet can ask for. Every change is saved at once, typed text as soon as the typing pauses. */
 interface TaskDetailActions {
     /** Saves the title; a blank title is not saved. */
     fun setTitle(title: String)
@@ -54,7 +58,9 @@ interface TaskDetailActions {
     /** Moves the task to a list, or to none with null. */
     fun chooseList(listId: Long?)
     fun setNotes(notes: String)
-    fun toggleStep(stepId: Long)
+
+    /** Ticks or unticks a step; see [app.todoloo.domain.TaskRepository.setStepDone]. */
+    fun setStepDone(stepId: Long, done: Boolean)
 
     /** Renames a step; a blank title is not saved. */
     fun renameStep(stepId: Long, title: String)
@@ -63,7 +69,15 @@ interface TaskDetailActions {
     /** The text of a step that is being typed and is not added yet. Closing the sheet adds it. */
     var newStep: String
 
-    /** Appends a step; false when the title is blank. */
+    /**
+     * Where the step being typed goes: next after the step [stepId], beside it; last under it;
+     * or last of all, which is where it is until one of the others is asked for.
+     */
+    fun typeStepAfter(stepId: Long)
+    fun typeStepUnder(stepId: Long)
+    fun typeStepLast()
+
+    /** Adds a step where the one being typed goes; false when the title is blank. */
     fun addStep(title: String): Boolean
 
     /** Deletes the task with its steps, a step being typed included. The undo bar brings it back. */
@@ -74,6 +88,9 @@ interface TaskDetailActions {
 
     /** The task as an event for a calendar app, with all that was typed so far; null without a day. */
     suspend fun calendarEvent(): CalendarEvent?
+
+    /** Saves typed text without waiting for a pause. Called when the fields go out of view, which start from what is stored. */
+    fun saveTypedNow()
 }
 
 /**
@@ -87,7 +104,11 @@ interface TaskDetailActions {
  * run only while the sheet collects them (and a few seconds after, to ride out a
  * rotation), and the cached state is dropped when they stop, so a sheet opened again
  * starts from the stored task. Writes run in the view model's own scope, so whatever was
- * typed is saved even when the sheet closes at once.
+ * typed is saved even when the sheet closes at once. A step still being typed is kept in
+ * [saved], so it is there again when Android has ended the app in the background.
+ *
+ * Typed text is saved when the typing pauses, and before any other change: every write makes
+ * the screen under the sheet read its tasks again, which with every key would slow the typing.
  *
  * Picking a reminder: a carried-over task whose picked time is still ahead today moves to
  * today, so the reminder rings. When a pick of a time or a day leaves the reminder in the
@@ -98,6 +119,7 @@ interface TaskDetailActions {
 class TaskDetailViewModel(
     private val container: AppContainer,
     val taskId: Long,
+    private val saved: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel(), TaskDetailActions {
 
     private val tasks = container.tasks
@@ -107,6 +129,7 @@ class TaskDetailViewModel(
 
     /** Whether the owner's last pick of a time or day here left the reminder in the past. */
     private val pickPassed = MutableStateFlow(false)
+    private val newStepPlace = MutableStateFlow(StepPlace(saved[KEY_NEW_STEP_PARENT], saved[KEY_NEW_STEP_BEFORE]))
     private val _reminderSet = Channel<LocalTime>(Channel.CONFLATED)
 
     /** A reminder that will ring was just picked here, at this time. */
@@ -117,27 +140,59 @@ class TaskDetailViewModel(
         container.lists.observeLists().map { all -> all.map { it.list } },
         container.settings.observePresetTimes(),
         todayFlow,
-        pickPassed,
-    ) { detail, lists, times, today, passed ->
-        TaskDetailUiState.build(taskId, detail, lists, times, today, pickPassed = passed)
+        combine(pickPassed, newStepPlace, ::Pair),
+    ) { detail, lists, times, today, (passed, place) ->
+        TaskDetailUiState.build(taskId, detail, lists, times, today, pickPassed = passed, newStepPlace = place)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
         TaskDetailUiState.loading(taskId, todayFlow.value),
     )
 
-    private fun edit(change: (Task) -> Task) = editThen(change) { _, _ -> }
+    /** What will save the text typed into each field since the last write. */
+    private val typed = LinkedHashMap<Any, suspend () -> Unit>()
+    private var typingPause: Job? = null
+
+    /** Calls [save] for the text in [field] once the typing pauses, unless there is newer text by then. */
+    private fun saveSoon(field: Any, save: suspend () -> Unit) {
+        typed[field] = save
+        typingPause?.cancel()
+        typingPause = viewModelScope.launch {
+            delay(TYPING_PAUSE_MILLIS)
+            saveTypedNow()
+        }
+    }
+
+    override fun saveTypedNow() {
+        val saves = typed.values.toList()
+        typed.clear()
+        saves.forEach(::inTurn)
+    }
+
+    /** Runs [block] after the writes before it. */
+    private fun inTurn(block: suspend () -> Unit) {
+        viewModelScope.launch { writes.withLock { block() } }
+    }
+
+    /** Makes a change with [block], after what was typed before it. */
+    private fun write(block: suspend () -> Unit) {
+        saveTypedNow()
+        inTurn(block)
+    }
+
+    /** Reads the task, applies [change] and stores it. Returns the task before and after. */
+    private suspend fun store(change: (Task) -> Task): Pair<Task, Task>? {
+        val task = tasks.getTask(taskId) ?: return null
+        val changed = change(task)
+        if (changed != task) tasks.update(changed)
+        return task to changed
+    }
+
+    private fun edit(change: (Task) -> Task) = write { store(change) }
 
     /** Like [edit], then calls [after] with the task as it was and as it was written. */
-    private fun editThen(change: (Task) -> Task, after: (before: Task, after: Task) -> Unit) {
-        viewModelScope.launch {
-            writes.withLock {
-                val task = tasks.getTask(taskId) ?: return@withLock
-                val changed = change(task)
-                if (changed != task) tasks.update(changed)
-                after(task, changed)
-            }
-        }
+    private fun editThen(change: (Task) -> Task, after: (before: Task, after: Task) -> Unit) = write {
+        store(change)?.let { (before, changed) -> after(before, changed) }
     }
 
     /**
@@ -152,24 +207,24 @@ class TaskDetailViewModel(
         if (announce && time != null && !passed) _reminderSet.trySend(time)
     }
 
-    override var newStep: String = ""
+    override var newStep: String
+        get() = saved[KEY_NEW_STEP] ?: ""
+        set(value) = saved.set(KEY_NEW_STEP, value)
 
     /**
      * The sheet was closed, by its owner or by a notification: a step still being typed is
      * added, and the answer to the last pick goes.
      */
     fun sheetClosed() {
+        saveTypedNow()
         addStep(newStep)
+        typeStepLast()
         pickPassed.value = false
-    }
-
-    private fun stepEdit(block: suspend () -> Unit) {
-        viewModelScope.launch { writes.withLock { block() } }
     }
 
     override fun setTitle(title: String) {
         if (title.isBlank()) return
-        edit { it.copy(title = title.trim()) }
+        saveSoon("title") { store { it.copy(title = title.trim()) } }
     }
 
     override fun chooseDay(option: DayOption) {
@@ -242,48 +297,71 @@ class TaskDetailViewModel(
 
     override fun chooseList(listId: Long?) = edit { it.copy(listId = listId) }
 
-    override fun setNotes(notes: String) = edit { it.copy(notes = notes) }
+    override fun setNotes(notes: String) = saveSoon("notes") { store { it.copy(notes = notes) } }
 
-    override fun toggleStep(stepId: Long) = stepEdit {
-        val step = currentSteps().firstOrNull { it.id == stepId } ?: return@stepEdit
-        tasks.updateStep(step.copy(done = !step.done))
-    }
+    override fun setStepDone(stepId: Long, done: Boolean) = write { tasks.setStepDone(stepId, done) }
 
     override fun renameStep(stepId: Long, title: String) {
         if (title.isBlank()) return
-        stepEdit {
-            val step = currentSteps().firstOrNull { it.id == stepId } ?: return@stepEdit
-            if (step.title != title.trim()) tasks.updateStep(step.copy(title = title.trim()))
-        }
+        saveSoon(stepId) { tasks.renameStep(stepId, title) }
     }
 
-    override fun deleteStep(stepId: Long) = stepEdit { tasks.deleteStep(stepId) }
+    override fun deleteStep(stepId: Long) = write { tasks.deleteStep(stepId) }
+
+    override fun typeStepAfter(stepId: Long) {
+        val after = state.value.steps.dropWhile { it.id != stepId }
+        val step = after.firstOrNull() ?: return
+        typeStepAt(StepPlace(step.parentId, beforeId = after.drop(1).firstOrNull { it.parentId == step.parentId }?.id))
+    }
+
+    override fun typeStepUnder(stepId: Long) = typeStepAt(StepPlace(parentId = stepId))
+
+    override fun typeStepLast() = typeStepAt(StepPlace())
+
+    private fun typeStepAt(place: StepPlace) {
+        saved[KEY_NEW_STEP_PARENT] = place.parentId
+        saved[KEY_NEW_STEP_BEFORE] = place.beforeId
+        newStepPlace.value = place
+    }
 
     override fun addStep(title: String): Boolean {
         if (title.isBlank()) return false
         newStep = ""
-        stepEdit { if (tasks.getTask(taskId) != null) tasks.addStep(taskId, title) }
+        val place = newStepPlace.value
+        write { if (tasks.getTask(taskId) != null) tasks.addStep(taskId, title, place) }
         return true
     }
 
     override fun deleteTask() {
         addStep(newStep)
-        viewModelScope.launch { writes.withLock { container.undo.delete(taskId) } }
+        write { container.undo.delete(taskId) }
     }
 
     override fun suggestedTime(): LocalTime =
         LocalTime.now(container.clock).plusHours(1).truncatedTo(ChronoUnit.HOURS)
 
     /** Takes its turn after the changes already made, so it has them. */
-    override suspend fun calendarEvent(): CalendarEvent? = writes.withLock {
-        tasks.observeTask(taskId).first()?.let { CalendarEvent.of(it, newStep, clock.zone) }
+    override suspend fun calendarEvent(): CalendarEvent? {
+        saveTypedNow()
+        return writes.withLock {
+            tasks.observeTask(taskId).first()?.let { stored ->
+                val new = newStep.trim()
+                val steps = if (new.isEmpty()) stored.steps else stored.steps.withNew(new, taskId, newStepPlace.value)
+                CalendarEvent.of(stored.copy(steps = steps), clock.zone)
+            }
+        }
     }
-
-    /** The task's steps as stored now. */
-    private suspend fun currentSteps(): List<Step> = tasks.observeTask(taskId).first()?.steps.orEmpty()
 
     private companion object {
         /** "Every N days" starts at every 2 days; 1 would be the same as Daily. */
         const val DEFAULT_EVERY_DAYS = 2
+
+        /** How long after the last key typed text is saved. */
+        const val TYPING_PAUSE_MILLIS = 500L
+
+        /** What [saved] holds of the step being typed: its text and its [StepPlace]. */
+        const val KEY_NEW_STEP = "newStep"
+        const val KEY_NEW_STEP_PARENT = "newStepParent"
+        const val KEY_NEW_STEP_BEFORE = "newStepBefore"
     }
 }

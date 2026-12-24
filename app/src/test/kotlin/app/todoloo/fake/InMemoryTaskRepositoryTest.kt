@@ -44,7 +44,7 @@ class InMemoryTaskRepositoryTest {
         val id = tasks.add(NewTask("Weekly review", day = today, reminderTime = LocalTime.of(14, 55)))
         tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Weekly(today.dayOfWeek)))
         val stepId = tasks.addStep(id, "Clear the inbox")
-        tasks.updateStep(tasks.observeTask(id).first()!!.steps.single { it.id == stepId }.copy(done = true))
+        tasks.setStepDone(stepId, done = true)
 
         val completion = tasks.complete(id)
         assertNotNull(completion)

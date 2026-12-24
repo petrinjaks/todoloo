@@ -184,19 +184,15 @@ object SettingKeys {
     const val FINISH_SOUND = "finish_sound"
 }
 
-/** A task joined with what its row shows: the list's name and the step counts. */
+/** A task joined with what its row shows: the list's name, and the steps while it is unfinished. */
 data class TaskRowEntity(
     @Embedded val task: TaskEntity,
     @ColumnInfo(name = "listName") val listName: String?,
-    @ColumnInfo(name = "stepsDone") val stepsDone: Int,
-    @ColumnInfo(name = "stepsTotal") val stepsTotal: Int,
+    /** The task's id, or null when it is finished: the steps of finished tasks are not read. */
+    @ColumnInfo(name = "openId") val openId: Long?,
+    @Relation(parentColumn = "openId", entityColumn = "taskId") val steps: List<StepEntity>,
 ) {
-    fun toDomain(): TaskRow = TaskRow(
-        task = task.toDomain(),
-        listName = listName,
-        stepsDone = stepsDone,
-        stepsTotal = stepsTotal,
-    )
+    fun toDomain(): TaskRow = TaskRow(task = task.toDomain(), listName = listName, steps = steps.toDomain())
 }
 
 /** A task with all of its steps. */
@@ -204,12 +200,12 @@ data class TaskWithStepsEntity(
     @Embedded val task: TaskEntity,
     @Relation(parentColumn = "id", entityColumn = "taskId") val steps: List<StepEntity>,
 ) {
-    /** Steps in position order, as [TaskDetail] promises. */
-    fun toDomain(): TaskDetail = TaskDetail(
-        task = task.toDomain(),
-        steps = steps.sortedWith(compareBy<StepEntity> { it.position }.thenBy { it.id }).map { it.toDomain() },
-    )
+    fun toDomain(): TaskDetail = TaskDetail(task = task.toDomain(), steps = steps.toDomain())
 }
+
+/** Steps in position order. */
+private fun List<StepEntity>.toDomain(): List<Step> =
+    if (isEmpty()) emptyList() else sortedWith(compareBy<StepEntity> { it.position }.thenBy { it.id }).map { it.toDomain() }
 
 /** A day (as its epoch day) and a list that has unfinished tasks on it. */
 data class OpenDayEntity(

@@ -15,9 +15,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.Step
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +106,44 @@ class SwipeAndDeleteTest {
         checkSwipe(title, by = -200f, says = "Deleted: $title") { assertNull(task(title)) }
     }
 
+    @Test
+    fun `a subtask is ticked on Today and in a list, with the ones under it and without its task`() {
+        val parcel = 12L
+        val steps = runBlocking {
+            val bag = container.tasks.addStep(parcel, "Take a bag")
+            listOf(bag, container.tasks.addStep(parcel, "A big one", StepPlace(parentId = bag)))
+        }
+        fun done() = container.store.state.value.steps.filter { it.id in steps && it.done }.map { it.title }
+
+        tick("Take a bag")
+        assertEquals(listOf("Take a bag", "A big one"), done())
+        click("Lists")
+        click("Home")
+        tick("A big one")
+        assertEquals(listOf("Take a bag"), done())
+        assertNull(task("Pick up parcel")?.completedAt)
+    }
+
+    @Test
+    fun `a task deleted with its subtasks comes back with them`() {
+        click("Lists")
+        click("All")
+        val before = container.store.state.value.steps.toSet()
+        swipe(await("Renew passport"), by = -200f)
+        assertEquals(emptySet<Step>(), container.store.state.value.steps.toSet())
+        click("Undo")
+        assertEquals(before, container.store.state.value.steps.toSet())
+        await("Pay the fee")
+    }
+
+    /** Taps the check circle of [title]. */
+    private fun tick(title: String) {
+        await(title)
+        val circle = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(title) }
+        assertTrue(circle.config[SemanticsActions.OnClick].action!!())
+        settle()
+    }
+
     /** Swipes the task, checks the undo bar and with [change] what was stored, then undoes it. */
     private fun checkSwipe(title: String, by: Float, says: String, change: () -> Unit) {
         val before = container.store.state.value.tasks.toSet()
@@ -176,12 +217,15 @@ class SwipeAndDeleteTest {
 
     /** What shows or is described by [label]; something that can be tapped comes first. */
     private fun node(label: String): SemanticsNode? =
-        (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+        nodes()
             .filter { node ->
                 label in node.texts() ||
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(label)
             }
             .maxByOrNull { if (SemanticsActions.OnClick in it.config) 1 else 0 }
+
+    private fun nodes(): List<SemanticsNode> =
+        (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
 
     /** Lets pending work finish, well within the time the undo bar shows; nothing is drawn here, so the layout is asked for. */
     private fun settle() = repeat(2) { idle(500) }

@@ -140,13 +140,13 @@ data class NewTask(
     val reminderTime: LocalTime? = null,
 )
 
-/** A task plus what a row needs to draw it: its list's name and its step progress. */
+/** A task plus what a row needs to draw it: its list's name and its steps. */
 data class TaskRow(
     val task: Task,
     /** Null when the task is in no list. */
     val listName: String?,
-    val stepsDone: Int,
-    val stepsTotal: Int,
+    /** In position order. Empty for a finished task, whose row does not list them. */
+    val steps: List<Step> = emptyList(),
 )
 
 /** A task with its steps in position order, for the detail sheet. */

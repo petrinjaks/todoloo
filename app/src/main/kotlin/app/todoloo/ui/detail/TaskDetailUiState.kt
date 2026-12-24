@@ -5,9 +5,14 @@ import app.todoloo.domain.Formats
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
+import app.todoloo.domain.indexFor
+import app.todoloo.domain.outline
 import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.StepUi
+import app.todoloo.ui.components.toUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import java.time.LocalDate
@@ -21,9 +26,6 @@ data class SheetChip<T>(
     /** The yellow reminder dot: only on the chosen reminder, and only while it is still ahead. */
     val dot: Boolean = false,
 )
-
-/** A step as the sheet draws it. */
-data class StepUi(val id: Long, val title: String, val done: Boolean)
 
 /**
  * Everything the task detail sheet draws, with every rule already applied. Built by
@@ -49,7 +51,11 @@ data class TaskDetailUiState(
     val repeatLimit: RepeatLimit?,
     /** One chip per list, then "No list" (null). */
     val listChips: List<SheetChip<Long?>>,
+    /** Each step followed by the ones under it. */
     val steps: List<StepUi>,
+    /** The index in [steps] at which the step being typed is shown, and the step it is under, if any. */
+    val newStepIndex: Int,
+    val newStepParent: Long?,
     /** The task's day, for the calendar's selection. */
     val day: LocalDate?,
     /** The task's reminder time, for the time picker's starting value. */
@@ -69,7 +75,8 @@ data class TaskDetailUiState(
         fun loading(taskId: Long, today: LocalDate) = TaskDetailUiState(
             taskId = taskId, loaded = false, missing = false, title = "", notes = "",
             dayChips = emptyList(), timeChips = emptyList(), repeatChips = emptyList(), everyDays = null, repeatLimit = null,
-            listChips = emptyList(), steps = emptyList(), day = null, time = null, today = today,
+            listChips = emptyList(), steps = emptyList(), newStepIndex = 0, newStepParent = null,
+            day = null, time = null, today = today,
         )
 
         fun build(
@@ -79,6 +86,7 @@ data class TaskDetailUiState(
             presets: List<LocalTime>,
             today: LocalDate,
             pickPassed: Boolean = false,
+            newStepPlace: StepPlace = StepPlace(),
         ): TaskDetailUiState {
             if (detail == null) return loading(taskId, today).copy(loaded = true, missing = true)
             val task = detail.task
@@ -110,6 +118,7 @@ data class TaskDetailUiState(
             }
 
             val repeatChips = RepeatKind.entries.map { SheetChip(it.label, it == task.repeatKind, it) }
+            val steps = detail.steps.outline()
 
             return TaskDetailUiState(
                 taskId = task.id,
@@ -124,7 +133,9 @@ data class TaskDetailUiState(
                 repeatLimit = task.repeatLimit,
                 listChips = lists.map { SheetChip<Long?>(it.name, it.id == task.listId, it.id) } +
                     SheetChip<Long?>("No list", task.listId == null, null),
-                steps = detail.steps.map { StepUi(it.id, it.title, it.done) },
+                steps = steps.toUi(),
+                newStepIndex = steps.indexFor(newStepPlace),
+                newStepParent = newStepPlace.within(steps).parentId,
                 day = day,
                 time = time,
                 today = today,

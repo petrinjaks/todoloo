@@ -56,6 +56,7 @@ class TaskRowSwipeTest {
                 moveLabel = moveLabel,
                 onMove = { done += "move" },
                 onDelete = if (canDelete) ({ done += "delete" }) else null,
+                onStepDone = { id, ticked -> done += "$id $ticked" },
             )
         }
         shadowOf(Looper.getMainLooper()).idle()
@@ -181,6 +182,41 @@ class TaskRowSwipeTest {
         awaitRowBack()
     }
 
+    @Test
+    fun `the steps go along with a swipe of their task, but a drag from a step does nothing`() {
+        model = model.copy(steps = listOf(StepUi(7, "Oat", done = false), StepUi(8, "Whole", done = true, parentId = 7)))
+        settle()
+        val place = node("Oat").positionInRoot.x
+        val lift = drag(-60f)
+        assertEquals(place - 60f, node("Oat").positionInRoot.x)
+        lift()
+        settle()
+
+        for (y in listOf(node("Oat"), node("Whole")).map { it.boundsInRoot.center.y }) {
+            for (by in listOf(-200f, 200f)) {
+                val liftFromStep = drag(by, y = y)
+                assertEquals(0f, rowLeft())
+                liftFromStep()
+                settle()
+            }
+        }
+        assertEquals(emptyList<String>(), done)
+        swipe(-200f)
+        assertEquals(listOf("delete"), done)
+    }
+
+    @Test
+    fun `the circle of a step ticks it and its title opens the task`() {
+        model = model.copy(steps = listOf(StepUi(7, "Oat", done = false), StepUi(8, "Whole", done = true, parentId = 7)))
+        settle()
+        for (title in listOf("Oat", "Whole")) {
+            val y = node(title).boundsInRoot.center.y
+            tap(circle(title).boundsInRoot.center.x, y)
+            tap(300f, y)
+        }
+        assertEquals(listOf("7 true", "open", "8 false", "open"), done)
+    }
+
     /**
      * Swipes the row to the right and returns what [look] finds before the row can be back by
      * itself. That wait is in real time, so on a machine that was too slow it is done again.
@@ -219,11 +255,11 @@ class TaskRowSwipeTest {
      * Moves the finger sideways to [by] pixels from where it starts, one after the other, on top of the
      * distance it covers before it counts as a drag, and leaves it down. Returns what lifts it.
      */
-    private fun drag(vararg by: Float): () -> Unit {
+    private fun drag(vararg by: Float, y: Float = 22f): () -> Unit {
         val start = SystemClock.uptimeMillis()
         val from = 180f
         fun send(action: Int, x: Float) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, 22f, 0)
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
             composeView.dispatchTouchEvent(event)
             event.recycle()
             idle(16)
@@ -238,6 +274,23 @@ class TaskRowSwipeTest {
         }
         return { send(MotionEvent.ACTION_UP, from + slop + at) }
     }
+
+    private fun tap(x: Float, y: Float) {
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            composeView.dispatchTouchEvent(event)
+            event.recycle()
+            idle(16)
+        }
+        settle()
+    }
+
+    /** The line of the step called [title], and its check circle. */
+    private fun node(title: String): SemanticsNode = nodes().single { title in it.texts() }
+
+    private fun circle(title: String): SemanticsNode =
+        nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(title) }
 
     /** Where the row's own left edge is: its place is 0. */
     private fun rowLeft(): Float = row().positionInRoot.x

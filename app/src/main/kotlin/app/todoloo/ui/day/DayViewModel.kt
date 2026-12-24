@@ -57,6 +57,9 @@ interface DayActions {
     fun undo()
     fun reopen(taskId: Long)
 
+    /** Ticks or unticks a step of a task in view; see [app.todoloo.domain.TaskRepository.setStepDone]. */
+    fun setStepDone(stepId: Long, done: Boolean)
+
     /** Swipe right: the task goes to a later day. */
     fun moveLater(taskId: Long)
 
@@ -308,6 +311,10 @@ class DayViewModel(
 
     override fun reopen(taskId: Long) {
         viewModelScope.launch { tasks.reopen(taskId) }
+    }
+
+    override fun setStepDone(stepId: Long, done: Boolean) {
+        viewModelScope.launch { tasks.setStepDone(stepId, done) }
     }
 
     /** To the day after the later of today and the shown day; see [DayRules.moveLaterTarget]. */

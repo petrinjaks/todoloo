@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.SettingsRepository
+import app.todoloo.domain.StepPlace
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.common.UndoUi
@@ -87,6 +88,19 @@ fun TodayPreview() = DayPreview(expanded = true)
 @Composable
 fun TodayAllPreview() = DayPreview(shownList = null)
 
+/** Two steps under "Pay the fee" of "Renew passport", one of them done. */
+internal suspend fun addNestedSteps(container: InMemoryAppContainer) {
+    val fee = container.tasks.observeTask(SampleData.RENEW_PASSPORT).first()!!.steps.single { it.title == "Pay the fee" }
+    val card = container.tasks.addStep(SampleData.RENEW_PASSPORT, "Find the card", StepPlace(parentId = fee.id))
+    container.tasks.addStep(SampleData.RENEW_PASSPORT, "Keep the receipt", StepPlace(parentId = fee.id))
+    container.tasks.setStepDone(card, done = true)
+}
+
+/** A task with its steps under it, and steps under one of those. */
+@Preview(name = "Today, subtasks", widthDp = 360, heightDp = 720)
+@Composable
+fun TodaySubtasksPreview() = DayPreview(shownList = null, prepare = { container -> addNestedSteps(container); null })
+
 /** A task being typed, set for tomorrow with the 14:55 reminder: three taps from here. */
 @Preview(name = "Today, adding", widthDp = 360, heightDp = 720)
 @Composable
@@ -138,6 +152,7 @@ internal object NoDayActions : DayActions {
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
     override fun reopen(taskId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveLater(taskId: Long) = Unit
     override fun delete(taskId: Long) = Unit
     override fun setQuickAddText(text: String) = Unit

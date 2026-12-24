@@ -97,7 +97,8 @@ class DayViewModelTest {
         assertTrue(call.reminderLive)
         assertEquals("from Fri", state.open[2].carriedTag)
         assertEquals("weekly", state.open[3].repeatLabel)
-        assertEquals("2 of 4", state.open[4].stepsLabel)
+        assertEquals(listOf("Get new photos", "Fill in the form", "Pay the fee", "Book the appointment"), state.open[4].steps.map { it.title })
+        assertEquals(listOf(true, true, false, false), state.open[4].steps.map { it.done })
         assertEquals("Done today", state.doneLabel)
         assertEquals(listOf("Book car service"), state.done.map { it.title })
         assertEquals("Home", state.done.single().listName)
@@ -624,7 +625,17 @@ class DayViewModelTest {
         assertNull(vm.undo.value)
         assertEquals(before.tasks.toSet(), tasks().toSet())
         assertEquals(before.steps.toSet(), container.store.state.value.steps.toSet())
-        assertEquals("2 of 4", vm.state.value.open.single { it.id == SampleData.RENEW_PASSPORT }.stepsLabel)
+        assertEquals(4, vm.state.value.open.single { it.id == SampleData.RENEW_PASSPORT }.steps.size)
+    }
+
+    @Test
+    fun `ticking every step under a task leaves the task open`() = test {
+        val vm = viewModelOnAll()
+        fun row() = vm.state.value.open.single { it.id == SampleData.RENEW_PASSPORT }
+        row().steps.forEach { vm.setStepDone(it.id, done = true) }
+        assertEquals(listOf(true, true, true, true), row().steps.map { it.done })
+        vm.setStepDone(row().steps.first().id, done = false)
+        assertEquals(listOf(false, true, true, true), row().steps.map { it.done })
     }
 
     @Test
