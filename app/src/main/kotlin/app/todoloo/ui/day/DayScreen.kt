@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -339,8 +340,9 @@ private fun Tasks(
     onDelete: (Long) -> Unit,
     onStepDone: (stepId: Long, done: Boolean) -> Unit,
 ) {
-    // Laid out as it scrolls into view: a day can have any number of tasks and steps.
-    val listState = rememberLazyListState()
+    // A day can have any number of tasks: each, with its steps, is made as it scrolls into view.
+    // Another day or list opens at its top.
+    val listState = key(state.day, state.shownList) { rememberLazyListState() }
     listState.KeepPlace(state)
     LazyColumn(Modifier.fillMaxSize(), listState) {
         if (state.open.isNotEmpty()) {

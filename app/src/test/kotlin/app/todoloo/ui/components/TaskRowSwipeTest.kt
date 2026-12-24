@@ -206,6 +206,20 @@ class TaskRowSwipeTest {
     }
 
     @Test
+    fun `what a drag does depends on where the finger came down, however it moves then`() {
+        model = model.copy(steps = listOf(StepUi(7, "Oat", done = false)))
+        settle()
+        drag(-200f, y = 46f, drift = -6f)()
+        settle()
+        assertEquals("from the first step, up into the row", emptyList<String>(), done)
+        assertEquals(0f, rowLeft())
+
+        drag(-200f, y = 41f, drift = 6f)()
+        settle()
+        assertEquals("from the row, down onto the step", listOf("delete"), done)
+    }
+
+    @Test
     fun `the circle of a step ticks it and its title opens the task`() {
         model = model.copy(steps = listOf(StepUi(7, "Oat", done = false), StepUi(8, "Whole", done = true, parentId = 7)))
         settle()
@@ -253,13 +267,14 @@ class TaskRowSwipeTest {
 
     /**
      * Moves the finger sideways to [by] pixels from where it starts, one after the other, on top of the
-     * distance it covers before it counts as a drag, and leaves it down. Returns what lifts it.
+     * distance it covers before it counts as a drag, and leaves it down. It comes down at [y] and
+     * is [drift] further down from the first move on. Returns what lifts it.
      */
-    private fun drag(vararg by: Float, y: Float = 22f): () -> Unit {
+    private fun drag(vararg by: Float, y: Float = 22f, drift: Float = 0f): () -> Unit {
         val start = SystemClock.uptimeMillis()
         val from = 180f
         fun send(action: Int, x: Float) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, if (action == MotionEvent.ACTION_DOWN) y else y + drift, 0)
             composeView.dispatchTouchEvent(event)
             event.recycle()
             idle(16)

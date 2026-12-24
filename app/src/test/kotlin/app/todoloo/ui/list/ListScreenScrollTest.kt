@@ -24,6 +24,7 @@ import app.todoloo.fake.SampleData
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -114,20 +115,70 @@ class ListScreenScrollTest {
     }
 
     @Test
-    fun `a list scrolled down keeps its place when a task in view is finished and brought back`() {
-        val tasks = (1L..60L).map { task(it, day = today.plusDays(2)) }
-        show(tasks, doneExpanded = true)
-        val list = nodes().first { SemanticsActions.ScrollBy in it.config }
-        list.config[SemanticsActions.ScrollBy].action!!(0f, 1_000f)
-        settle()
-        val first = (1L..60L).first { inView("Task $it") }
-        assertTrue("the list is scrolled down", first > 10)
+    fun `a list scrolled down does not move when tasks join or leave above what is in view`() {
+        val tasks = (1L..60L).map { task(it, day = today.plusDays(2), steps = 8) }
+        show(tasks)
+        scrollBy(3_000f)
+        val places = places()
+        assertTrue("the list is scrolled down", places.isNotEmpty() && "Task 1" !in places)
 
-        show(tasks.map { if (it.task.id == first) task(first, done = true) else it }, doneExpanded = true)
-        assertFalse(inView("Task $first"))
-        assertInView("Task ${first + 1}")
-        show(tasks, doneExpanded = true)
-        assertInView("Task $first")
+        show(tasks + task(61, steps = 8))
+        assertEquals("a first task without a day", places, places())
+        show(tasks + task(61, steps = 8) + task(62))
+        assertEquals("another one", places, places())
+        show(tasks.drop(1) + task(61, steps = 8) + task(62))
+        assertEquals("a task above is finished", places, places())
+        show(tasks + task(61, steps = 8) + task(62))
+        assertEquals("and brought back", places, places())
+    }
+
+    @Test
+    fun `the task at the top of a list scrolled down makes room when it goes, and is back in its place after Undo`() {
+        val tasks = (1L..60L).map { task(it, day = today.plusDays(2), steps = 2) }
+        show(tasks)
+        val listTop = placeOf("Scheduled")
+        scrollBy(3_000f)
+        val top = (1L..60L).first { inView("Task $it") }
+        // It is the first row, with only a little of it scrolled away.
+        scrollBy(placeOf("Task $top") - listTop + 17f)
+        val before = places()
+        assertFalse(before.keys.any { it.endsWith(" of ${top - 1}") })
+        fun after(change: (TaskRow) -> TaskRow?) = tasks.mapNotNull { if (it.task.id == top) change(it) else it }
+
+        val gone = listOf(
+            "moved to another day" to after { task(top, day = today.plusDays(9), steps = 2) },
+            "finished" to after { task(top, done = true) },
+            "deleted" to after { null },
+        )
+        for ((what, rows) in gone) {
+            show(rows)
+            assertFalse("Task $top is $what", inView("Task $top"))
+            assertInView("Task ${top + 1}", "Task ${top + 2}")
+            show(tasks)
+            assertEquals("Task $top was $what", before, places())
+        }
+
+        show(after { null })
+        scrollBy(1_000f)
+        val scrolled = places()
+        show(tasks)
+        assertEquals("the list was scrolled since", scrolled, places())
+    }
+
+    @Test
+    fun `with the Done section at the top, reopening a finished task leaves it there`() {
+        val open = (1L..10L).map { task(it, steps = 8) }
+        val done = (100L..140L).map { task(it, done = true) }
+        show(open + done, doneExpanded = true)
+        val top = placeOf("No day")
+        while (!inView("Done · 41")) scrollBy(300f)
+        scrollBy(placeOf("Done · 41") - top)
+        val header = placeOf("Done · 41")
+        assertFalse("nothing open is in view", inView("Task 10"))
+
+        show(open + done.drop(1) + task(100, steps = 8), doneExpanded = true)
+        assertEquals(header, placeOf("Done · 40"))
+        assertFalse(inView("Task 100"))
     }
 
     @Test
@@ -152,12 +203,28 @@ class ListScreenScrollTest {
         settle()
     }
 
+    private fun scrollBy(pixels: Float) {
+        nodes().first { SemanticsActions.ScrollBy in it.config }.config[SemanticsActions.ScrollBy].action!!(0f, pixels)
+        settle()
+    }
+
+    /** Where each task and step in view is, by its title. */
+    private fun places(): Map<String, Float> = shown().flatMap { node ->
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text to node.positionInRoot.y }
+    }.filter { (title, _) -> title.startsWith("Task ") || title.startsWith("Step ") }.toMap()
+
+    private fun placeOf(text: String): Float =
+        shown().single { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }.positionInRoot.y
+
     private fun assertInView(vararg texts: String) = texts.forEach { assertTrue("$it should be in view", inView(it)) }
 
     private fun inView(text: String): Boolean =
-        nodes().any { node ->
-            !node.boundsInRoot.isEmpty && node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+        shown().any { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
         }
+
+    /** What is in view. A lazy column keeps some of what has left the view, to use it again. */
+    private fun shown(): List<SemanticsNode> = nodes().filter { it.layoutInfo.isPlaced && !it.boundsInRoot.isEmpty }
 
     private fun nodes(): List<SemanticsNode> =
         (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)

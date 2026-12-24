@@ -2,6 +2,8 @@ package app.todoloo.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -132,18 +135,22 @@ fun TaskRow(
     val latestMove by rememberUpdatedState(move)
     val latestDelete by rememberUpdatedState(delete)
 
+    // Whether the finger came down on a step. A drag is only known as one some way from there.
+    var downOnStep by remember { mutableStateOf(false) }
     val swipe = if (moveLabel != null || onDelete != null) {
         Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                downOnStep = down.position.y >= DialDimens.RowHeight.toPx()
+            }
+        }.pointerInput(Unit) {
             // Where the finger has taken the row, also past where the row can go: on its way back
             // the finger first undoes that part. Null in a drag that does nothing: of a row that is
             // swiped away, or from a step.
             var dragged: Float? = null
             // Each step is in a coroutine, so that they come one after the other.
             detectHorizontalDragGestures(
-                onDragStart = { from ->
-                    val onStep = from.y >= DialDimens.RowHeight.toPx()
-                    scope.launch { dragged = if (swipedAway == null && !onStep) offset.value else null }
-                },
+                onDragStart = { scope.launch { dragged = if (swipedAway == null && !downOnStep) offset.value else null } },
                 onDragEnd = {
                     scope.launch {
                         if (dragged == null) return@launch

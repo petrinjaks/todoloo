@@ -314,11 +314,15 @@ private fun Sections(
     onOpenTask: (Long) -> Unit,
     onClearDone: () -> Unit,
 ) {
-    // Laid out as it scrolls into view: a list can have any number of tasks and steps.
+    // A list can have any number of tasks: each, with its steps, is made as it scrolls into view.
     val listState = rememberLazyListState()
     listState.KeepPlace(state)
     LazyColumn(Modifier.fillMaxSize(), listState) {
-        fun openRows(rows: List<ListRowUi>) = panelRows(rows.size, key = { "open ${rows[it].model.id}" }) { i, modifier, showDivider ->
+        // With the day in its key, a task that moves to another day does not take the view along.
+        fun openRows(rows: List<ListRowUi>) = panelRows(
+            count = rows.size,
+            key = { "open ${rows[it].model.id} ${rows[it].model.dayLabel}" },
+        ) { i, modifier, showDivider ->
             val row = rows[i]
             TaskRow(
                 model = row.model,
