@@ -44,7 +44,7 @@ class RoomTaskRepository(
 
     /**
      * The task that was deleted last, for [restore]. It gets a new position with all the others,
-     * so that it still has its place among them. Only used in transactions.
+     * and new tasks go after it, so that it still has its place. Only used in transactions.
      */
     @Volatile
     private var lastDeleted: Task? = null
@@ -104,7 +104,7 @@ class RoomTaskRepository(
                 listId = existingListOrHome(draft.listId),
                 day = draft.day,
                 reminderTime = draft.reminderTime,
-                position = spacingOutIfFull { HandOrder.between(tasks.lastPosition(), null) },
+                position = spacingOutIfFull { HandOrder.after(tasks.lastPosition(), lastDeleted?.position) },
                 createdAt = now(),
             ).normalised()
             task.copy(id = tasks.insert(TaskEntity.from(task)))
@@ -164,8 +164,9 @@ class RoomTaskRepository(
         }
 
     private suspend fun spaceOut() {
-        val deleted = lastDeleted
         val stored = tasks.all().map { it.toDomain() }
+        // An import can have brought it back.
+        val deleted = lastDeleted?.takeIf { task -> stored.none { it.id == task.id } }
         val positions = HandOrder.spacedOut(stored + listOfNotNull(deleted))
         tasks.setPositions(stored.map { TaskPosition(it.id, positions.getValue(it.id)) })
         lastDeleted = deleted?.copy(position = positions[deleted.id])

@@ -147,6 +147,22 @@ class JsonBackupServiceTest {
     }
 
     @Test
+    fun `a task that was deleted and comes back with an older backup keeps its place there`() = runBlocking {
+        fun task(id: Long) =
+            """{"id": $id, "title": "Task $id", "listId": 1, "day": "$today", "createdAt": "2026-12-17T09:0$id:00Z"}"""
+        val module = newModule()
+        module.importText(file2(tasks = (1L..4L).joinToString(prefix = "[", postfix = "]", transform = ::task), steps = "[]"))
+        val backup = module.exportText()
+        assertTrue("it is from before there was an order", module.snapshot().tasks.all { it.position == null })
+
+        module.tasks.reorder(4, toId = 1)
+        module.tasks.delete(2)
+        module.importText(backup)
+        module.tasks.reorder(4, toId = 3)
+        assertEquals(listOf("Task 1", "Task 2", "Task 4", "Task 3"), module.todayTitles())
+    }
+
+    @Test
     fun `the file is readable JSON with a marker, a schema version and plain values`() = runBlocking {
         val source = newModule()
         val id = source.tasks.add(NewTask("Dentist", day = today, reminderTime = LocalTime.of(14, 55)))

@@ -176,6 +176,18 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `a new task stays last when the one that was last before it comes back`() = runTest {
+        val a = add("A")
+        val b = add("B")
+        val c = add("C")
+        tasks.reorder(b, toId = a)
+        val deleted = tasks.delete(c)!!
+        add("D")
+        tasks.restore(deleted)
+        assertEquals(listOf("B", "A", "C", "D"), openTitles(today))
+    }
+
+    @Test
     fun `a deleted task comes back to its place, however often others were moved into one gap`() = runTest {
         val order = (0..5).map { add("$it") }.toMutableList()
         repeat(40) { round ->

@@ -169,7 +169,7 @@ private class SheetDrag(private val scroll: ScrollState, scope: CoroutineScope, 
     /** The step that is being typed in, which cannot be held. */
     var typingIn: Long? = null
     var haptics: HapticFeedback? = null
-    private val lineHeight = with(density) { DialDimens.StepRowHeight.toPx() }
+    private val lineHeight = with(density) { DialDimens.StepRowHeight.roundToPx().toFloat() }
     private val edge = EdgeScroll(scroll, scope, density)
 
     /** The column with the lines. Where the finger is in it is that of the finger in the sheet and how far that is scrolled. */

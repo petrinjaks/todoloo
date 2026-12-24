@@ -20,6 +20,9 @@ object HandOrder {
         return middle.takeIf { it > low && it < high && it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
     }
 
+    /** A position after all of these, of which those that are null do not count; null when there is none left. */
+    fun after(vararg positions: Int?): Int? = between(positions.filterNotNull().maxOrNull(), null)
+
     /** New positions for all tasks, by id, which leave them in the order they have. */
     fun spacedOut(tasks: List<Task>): Map<Long, Int> =
         tasks.sortedWith(DayRules.dayOrder).withIndex().associate { (i, task) -> task.id to (i + 1) * GAP }

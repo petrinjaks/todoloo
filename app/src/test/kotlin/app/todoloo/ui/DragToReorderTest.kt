@@ -466,6 +466,26 @@ class DragToReorderTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h740dp-mdpi")
+    fun `a subtask that is dragged to the edge of its task scrolls it on`() {
+        runBlocking { addMany(1, steps = { 30 }) }
+        settle()
+        click("Task 1")
+        await("Delete task")
+        fun titles() = container.store.state.value.steps.sortedBy { it.position }.map { it.title }
+        val before = titles()
+        val bounds = field("Step 2 of 1").boundsInRoot
+        holdAt(bounds.left + 20f, bounds.center.y, picked = true)
+        frameByFrame {
+            moveTo(await("Delete task").boundsInRoot.top - 20f)
+            frames(400)
+        }
+        lift()
+        assertEquals(before - "Step 2 of 1" + "Step 2 of 1", titles())
+        assertTrue("it is in view", field("Step 2 of 1").boundsInRoot.height > 0f)
+    }
+
+    @Test
     fun `TalkBack can move a subtask up and down, on Today and in its task`() {
         click("All")
         assertEquals(listOf("Move down"), spokenActions("Get new photos"))

@@ -96,8 +96,8 @@ class RowDrag internal constructor(
     internal var reduce = false
     internal var onReorder: (taskId: Long, toId: Long) -> Unit = { _, _ -> }
 
-    private val rowHeight = with(density) { DialDimens.RowHeight.toPx() }
-    private val stepHeight = with(density) { DialDimens.StepRowHeight.toPx() }
+    private val rowHeight = with(density) { DialDimens.RowHeight.roundToPx().toFloat() }
+    private val stepHeight = with(density) { DialDimens.StepRowHeight.roundToPx().toFloat() }
     private val edge = EdgeScroll(list, scope, density)
 
     /** The row that is held, or on its way to its place after that. */

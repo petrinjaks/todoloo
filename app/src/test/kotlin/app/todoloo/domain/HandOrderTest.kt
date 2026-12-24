@@ -26,6 +26,13 @@ class HandOrderTest {
     }
 
     @Test
+    fun `a position after others is past the highest, or any when none has one`() {
+        assertEquals(30 + HandOrder.GAP, HandOrder.after(null, 30, 20))
+        assertEquals(HandOrder.between(null, null), HandOrder.after(null, null))
+        assertNull(HandOrder.after(Int.MAX_VALUE, 3))
+    }
+
+    @Test
     fun `spaced out tasks are in the same order with room between all of them`() {
         fun task(id: Long, position: Int?) = Task(id, "Task $id", position = position, createdAt = Instant.EPOCH.plusSeconds(id))
         val tasks = listOf(task(1, 7), task(2, null), task(3, 6), task(4, 7), task(5, null))

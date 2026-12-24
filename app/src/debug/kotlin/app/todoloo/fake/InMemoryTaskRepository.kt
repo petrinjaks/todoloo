@@ -91,7 +91,7 @@ class InMemoryTaskRepository(
 
     override suspend fun add(draft: NewTask): Long {
         val task = store.mutate { state ->
-            fun MemoryState.lastPosition() = HandOrder.between(tasks.mapNotNull { it.position }.maxOrNull(), null)
+            fun MemoryState.lastPosition() = HandOrder.after(tasks.mapNotNull { it.position }.maxOrNull(), lastDeleted?.position)
             val s = if (state.lastPosition() == null) state.spacedOut() else state
             val listId = s.existingListOrHome(draft.listId)
             val created = Task(
@@ -154,8 +154,9 @@ class InMemoryTaskRepository(
         if (tasks.any { it.id == taskId && it.position == null }) spacedOut() else this
 
     private fun MemoryState.spacedOut(): MemoryState {
-        val positions = HandOrder.spacedOut(tasks + listOfNotNull(lastDeleted))
-        lastDeleted = lastDeleted?.let { it.copy(position = positions[it.id]) }
+        val deleted = lastDeleted?.takeIf { task -> tasks.none { it.id == task.id } }
+        val positions = HandOrder.spacedOut(tasks + listOfNotNull(deleted))
+        lastDeleted = deleted?.copy(position = positions[deleted.id])
         return copy(tasks = tasks.map { it.copy(position = positions.getValue(it.id)) })
     }
 
