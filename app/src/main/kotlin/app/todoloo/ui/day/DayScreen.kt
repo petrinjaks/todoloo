@@ -4,14 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,10 +32,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.components.DayKeyRow
 import app.todoloo.ui.components.DialCalendar
@@ -42,10 +49,12 @@ import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.GlyphKey
 import app.todoloo.ui.components.KeyGlyph
+import app.todoloo.ui.components.ListKeyRow
 import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.rememberReduceMotion
+import app.todoloo.ui.components.reveal
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -68,8 +77,8 @@ enum class DayOverlay {
 }
 
 /**
- * The day screen, for Today or any other day: header, day keys, the task panel, the
- * Done section and the quick-add bar, all drawn from [state] and [quickAdd].
+ * The day screen, for Today or any other day: header, list keys, day keys, the task panel,
+ * the Done section and the quick-add bar, all drawn from [state] and [quickAdd].
  *
  * [onReminderChosen] is called whenever the new task is given a reminder time that can
  * still ring, so the caller can ask for notification permission at that moment. [notice]
@@ -78,6 +87,7 @@ enum class DayOverlay {
  *
  * [initialOverlay] and [initialQuickAddExpanded] let previews show those states.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DayScreen(
     state: DayUiState,
@@ -100,6 +110,9 @@ fun DayScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val reduce = rememberReduceMotion()
+    val window = roomUnderStatusBar()
+    // Too low for another row, but wide enough to have the list keys in the header.
+    val keysInHeader = window.height < 480.dp && window.width >= 600.dp
 
     fun finish(id: Long) = actions.complete(id, holdMillis = if (reduce) 0L else DialMotion.FINISH_HOLD)
 
@@ -128,8 +141,14 @@ fun DayScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = DialDimens.ScreenPadding, end = DialDimens.ScreenPadding, top = 16.dp, bottom = DialDimens.ScreenPadding),
         ) {
-            Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists)
-            DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
+            Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists) {
+                if (keysInHeader) ListKeys(state, actions, reduce, Modifier.weight(1.5f).padding(horizontal = 12.dp))
+            }
+            // While typing on a short screen the chips take the place of the keys.
+            if (!expanded || window.height >= ROOM_FOR_KEYS_AND_CHIPS || !WindowInsets.isImeVisible) {
+                if (!keysInHeader) ListKeys(state, actions, reduce, Modifier.padding(bottom = 6.dp))
+                DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Tasks(
@@ -178,6 +197,7 @@ fun DayScreen(
                         TimeOption.None -> actions.chooseTimeOption(option)
                     }
                 },
+                onListOption = actions::chooseListOption,
                 onFocusChanged = { focused ->
                     if (inputFocused && !focused) actions.resetQuickAdd()
                     inputFocused = focused
@@ -227,8 +247,9 @@ fun DayScreen(
     }
 }
 
+/** The date and the shown list, [middle], then the count of open tasks and the calendar and lists keys. */
 @Composable
-private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> Unit) {
+private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> Unit, middle: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -236,9 +257,11 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-            DialText(state.weekday, DialType.Caption)
+            val caption = if (state.listName.isEmpty()) state.weekday else "${state.weekday} · ${state.listName}"
+            DialText(caption, DialType.Caption)
             DialText(state.date, DialType.Date)
         }
+        middle()
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.openCount.isNotEmpty()) {
                 DialText(state.openCount, DialType.Caption)
@@ -251,6 +274,32 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
     }
 }
 
+/** The height under the status bar from which the keys, the chips and a task fit above a keyboard of usual height. */
+private val ROOM_FOR_KEYS_AND_CHIPS = 760.dp
+
+/** The window without the status bar. The keyboard does not change it. */
+@Composable
+private fun roomUnderStatusBar(): DpSize {
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    val height = window.height - WindowInsets.statusBars.getTop(density)
+    return with(density) { DpSize(window.width.toDp(), height.toDp()) }
+}
+
+@Composable
+private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean, modifier: Modifier) {
+    val shown = state.listKeys.indexOfFirst { it.selected }
+    val first = if (shown < 4) 0 else shown - 1
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = first)
+    LaunchedEffect(shown) { listState.reveal(shown, first, reduce) }
+    ListKeyRow(
+        keys = state.listKeys,
+        onShow = actions::showList,
+        state = listState,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun DayKeys(state: DayUiState, actions: DayActions, reduce: Boolean, onPickDay: () -> Unit) {
     val listState = rememberLazyListState(
@@ -258,12 +307,7 @@ private fun DayKeys(state: DayUiState, actions: DayActions, reduce: Boolean, onP
     )
     LaunchedEffect(state.day, state.dayKeys.first()) {
         val index = state.dayKeys.indexOf(state.day)
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val fully = visible.filter { it.offset >= 0 && it.offset + it.size <= listState.layoutInfo.viewportEndOffset }
-        if (index >= 0 && fully.none { it.index == index }) {
-            // With "remove animations" on, the row jumps instead of scrolling.
-            if (reduce) listState.scrollToItem(firstKeyFor(index)) else listState.animateScrollToItem(firstKeyFor(index))
-        }
+        listState.reveal(index, first = firstKeyFor(index), reduce)
     }
     DayKeyRow(
         days = state.dayKeys,

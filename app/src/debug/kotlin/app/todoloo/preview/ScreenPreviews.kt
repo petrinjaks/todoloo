@@ -93,7 +93,8 @@ private fun ListPreview(
             }
         }
     }
-    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
+    val lists = remember { runBlocking { container.lists.getLists() } }
+    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, lists, allowNoDay = true)
     Dial(container) {
         ListScreen(
             state = state,
@@ -135,7 +136,7 @@ fun ListDoneOpenPreview() = ListPreview(SampleData.HOME, doneExpanded = true, pr
 /** Adding on a list screen: no day by default, and the reminder chips are there too. */
 @Preview(name = "List, adding", widthDp = 360, heightDp = 720)
 @Composable
-fun ListAddingPreview() = ListPreview(SampleData.WORK, draft = QuickAddDraft(text = "Draft the budget"), expanded = true)
+fun ListAddingPreview() = ListPreview(SampleData.WORK, draft = QuickAddDraft(text = "Draft the budget", listId = SampleData.WORK), expanded = true)
 
 /** "Edit" on a list: rename it, or start deleting it. */
 @Preview(name = "List, edit", widthDp = 360, heightDp = 720)
@@ -278,6 +279,7 @@ private object NoListActions : ListActions {
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit
+    override fun chooseListOption(listId: Long?) = Unit
     override fun pickQuickAddDay(day: LocalDate) = Unit
     override fun pickQuickAddTime(time: LocalTime) = Unit
     override fun quickAddReminderCanRing(): Boolean = false

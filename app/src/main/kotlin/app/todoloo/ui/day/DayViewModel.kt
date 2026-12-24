@@ -11,6 +11,7 @@ import app.todoloo.AppContainer
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.TaskList
+import app.todoloo.domain.TaskRow
 import app.todoloo.ui.common.NOTICE_MILLIS
 import app.todoloo.ui.common.TimedValue
 import app.todoloo.ui.common.Words
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +45,9 @@ import java.time.temporal.ChronoUnit
 interface DayActions {
     fun selectDay(day: LocalDate)
     fun showToday()
+
+    /** Shows one list's tasks, or every task (All) with null. */
+    fun showList(listId: Long?)
 
     /**
      * Finishes the task after [holdMillis], during which its row is drawn finished (see
@@ -57,6 +62,9 @@ interface DayActions {
     fun setQuickAddText(text: String)
     fun chooseDayOption(option: DayOption)
     fun chooseTimeOption(option: TimeOption)
+
+    /** The list for the new task, or no list with null. */
+    fun chooseListOption(listId: Long?)
     fun pickQuickAddDay(day: LocalDate)
     fun pickQuickAddTime(time: LocalTime)
 
@@ -66,7 +74,7 @@ interface DayActions {
     /** Adds the quick-add draft; false when the text was blank. */
     fun submitQuickAdd(): Boolean
 
-    /** The input lost focus: the draft goes back to the viewed day and no reminder. */
+    /** The input lost focus: the draft goes back to the viewed day and list and no reminder. */
     fun resetQuickAdd()
 
     /** Where the time picker starts: the next full hour. */
@@ -101,9 +109,11 @@ object PickedDayRule {
  * The shown day is kept in [SavedStateHandle] as "today" (no value) or a picked date with
  * the date it was picked on, so it survives rotation and process death, a screen showing
  * Today moves on to the new date by itself at midnight, and a pick lapses as
- * [PickedDayRule] says. MainActivity reports leaving and returning ([onAppLeft],
- * [onAppReturned]) and the day a notification asked for ([openRequestedDay]); it reaches
- * this view model through [factory], which the day screen uses too.
+ * [PickedDayRule] says. The shown list is kept there too: Home until another is picked, and
+ * Home again after a long time away or once the picked list is gone. MainActivity reports
+ * leaving and returning ([onAppLeft], [onAppReturned]) and the day a notification asked for
+ * ([openRequestedDay]); it reaches this view model through [factory], which the day screen
+ * uses too.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DayViewModel(
@@ -120,6 +130,20 @@ class DayViewModel(
     /** The date (epoch day) on which [picked] was picked. */
     private val pickedOn: StateFlow<Long?> = saved.getStateFlow(KEY_PICKED_ON, null)
 
+    /** The picked list, or [ALL_LISTS]. It may no longer exist; see [shownList]. */
+    private val pickedList: StateFlow<Long> = saved.getStateFlow(KEY_LIST, TaskList.HOME_ID)
+
+    /** Shared, so the lists are read once for everything here that needs them. */
+    private val lists = container.lists.observeListsOnly()
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    /** The list to show for [picked]: null for All, and Home in place of a list that is gone. */
+    private fun shownList(picked: Long, lists: List<TaskList>): Long? = when {
+        picked == ALL_LISTS -> null
+        lists.any { it.id == picked } -> picked
+        else -> TaskList.HOME_ID
+    }
+
     private data class View(val today: LocalDate, val day: LocalDate)
 
     private val view = combine(todayFlow, picked, pickedOn) { today, epoch, on ->
@@ -131,34 +155,44 @@ class DayViewModel(
         return View(today, PickedDayRule.shownDay(today, picked.value, pickedOn.value))
     }
 
-    val state: StateFlow<DayUiState> = view
-        .flatMapLatest { v ->
-            combine(tasks.observeOpenForDay(v.day, v.today), tasks.observeDoneForDay(v.day, v.today)) { open, done ->
-                DayUiState.build(v.today, v.day, open, done)
-            }
+    /** A day's tasks in every list: switching lists reads nothing again. */
+    private data class DayTasks(val view: View, val open: List<TaskRow>, val done: List<TaskRow>)
+
+    private val dayTasks = view.flatMapLatest { v ->
+        combine(tasks.observeOpenForDay(v.day, v.today), tasks.observeDoneForDay(v.day, v.today)) { open, done ->
+            DayTasks(v, open, done)
+        }
+    }
+
+    val state: StateFlow<DayUiState> =
+        combine(dayTasks, lists, pickedList) { (v, open, done), lists, picked ->
+            DayUiState.build(v.today, v.day, open, done, lists, shownList(picked, lists))
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, currentView().let { DayUiState.loading(it.today, it.day) })
 
     private val _notice = TimedValue<String>(viewModelScope, NOTICE_MILLIS)
 
     /**
-     * A quiet "Added to Sun 20" after a task was added to a day other than the one shown,
-     * where nothing would visibly happen. The undo bar takes precedence over it.
+     * A quiet "Added to Sun 20" or "Added to Work" after a task was added to a day or a list
+     * other than the one shown, where nothing would visibly happen. The undo bar takes
+     * precedence over it.
      */
     val notice: StateFlow<String?> = _notice.value
 
-    /** New tasks from a day screen go to Home, on the day being viewed. */
+    /** New tasks go to the list being viewed (Home on All), on the day being viewed. */
     private val quickAdd = QuickAddController(
         scope = viewModelScope,
         tasks = tasks,
-        listId = TaskList.HOME_ID,
+        defaultList = TaskList.HOME_ID,
         defaultDay = currentView().day,
         allowNoDay = false,
         today = { todayFlow.value },
         clock = container.clock,
         onAdded = { task ->
-            val day = task.day
-            if (day != null && day != currentView().day) _notice.show(Words.addedTo(day, todayFlow.value))
+            val shown = state.value.shownList
+            val otherList = if (shown == null || task.listId == shown) null else quickAddState.value.placeName(task.listId)
+            val otherDay = task.day.takeIf { it != currentView().day }
+            Words.addedTo(otherList, otherDay, todayFlow.value)?.let(_notice::show)
         },
     )
 
@@ -166,12 +200,12 @@ class DayViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_PRESET_TIMES)
 
     val quickAddState: StateFlow<QuickAddUiState> =
-        combine(quickAdd.draft, todayFlow, presets) { draft, today, times ->
-            QuickAddUiState.build(draft, today, times, allowNoDay = false, reminderPassed = quickAdd.reminderPassed(draft))
+        combine(quickAdd.draft, todayFlow, presets, lists) { draft, today, times, lists ->
+            QuickAddUiState.build(draft, today, times, lists, allowNoDay = false, reminderPassed = quickAdd.reminderPassed(draft))
         }.stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            QuickAddUiState.build(quickAdd.draft.value, todayFlow.value, presets.value, allowNoDay = false),
+            QuickAddUiState.build(quickAdd.draft.value, todayFlow.value, presets.value, lists = emptyList(), allowNoDay = false),
         )
 
     private val _undo = MutableStateFlow<UndoUi?>(null)
@@ -188,6 +222,10 @@ class DayViewModel(
     init {
         viewModelScope.launch {
             view.map { it.day }.distinctUntilChanged().collect { quickAdd.setDefaultDay(it) }
+        }
+        viewModelScope.launch {
+            combine(pickedList, lists, ::shownList).distinctUntilChanged()
+                .collect { quickAdd.setDefaultList(it ?: TaskList.HOME_ID) }
         }
         // A pick from another date no longer holds; drop it so it cannot come back if the
         // clock is set back.
@@ -211,18 +249,29 @@ class DayViewModel(
 
     override fun showToday() = forgetPick()
 
+    override fun showList(listId: Long?) {
+        saved[KEY_LIST] = listId ?: ALL_LISTS
+    }
+
     private fun forgetPick() {
         saved[KEY_DAY] = null
         saved[KEY_PICKED_ON] = null
     }
 
     /**
-     * A notification asked for [day]. It always wins over [onAppReturned]'s reset, in
-     * whichever order Android reports the two: the time away no longer counts.
+     * A notification asked for [day]: the reminder of the task [taskId], or of several tasks
+     * when it is null. The list changes to one that shows them: the task's own, or All. The
+     * request always wins over [onAppReturned]'s reset, in whichever order Android reports
+     * the two: the time away no longer counts.
      */
-    fun openRequestedDay(day: LocalDate) {
+    fun openRequestedDay(day: LocalDate, taskId: Long?) {
         saved[KEY_LEFT_AT] = null
         selectDay(day)
+        if (taskId == null) {
+            showList(null)
+        } else {
+            viewModelScope.launch { tasks.getTask(taskId)?.let { showList(it.listId) } }
+        }
     }
 
     /** The app left the foreground at [elapsedRealtime] (`SystemClock.elapsedRealtime()`). */
@@ -230,11 +279,14 @@ class DayViewModel(
         saved[KEY_LEFT_AT] = elapsedRealtime
     }
 
-    /** The app came back at [elapsedRealtime]: a picked day lapses after a long time away. */
+    /** The app came back at [elapsedRealtime]: a picked day and list lapse after a long time away. */
     fun onAppReturned(elapsedRealtime: Long) {
         val leftAt = saved.get<Long>(KEY_LEFT_AT)
         saved[KEY_LEFT_AT] = null
-        if (PickedDayRule.awayTooLong(leftAt, elapsedRealtime)) forgetPick()
+        if (PickedDayRule.awayTooLong(leftAt, elapsedRealtime)) {
+            forgetPick()
+            showList(TaskList.HOME_ID)
+        }
     }
 
     override fun complete(taskId: Long, holdMillis: Long) {
@@ -303,6 +355,8 @@ class DayViewModel(
         }
     }
 
+    override fun chooseListOption(listId: Long?) = quickAdd.chooseList(listId)
+
     override fun pickQuickAddDay(day: LocalDate) = quickAdd.chooseDay(day)
 
     override fun pickQuickAddTime(time: LocalTime) = quickAdd.chooseTime(time)
@@ -320,6 +374,10 @@ class DayViewModel(
         private const val KEY_DAY = "day"
         private const val KEY_PICKED_ON = "pickedOn"
         private const val KEY_LEFT_AT = "leftAt"
+        private const val KEY_LIST = "list"
+
+        /** What [KEY_LIST] holds for All. No list has this id. */
+        private const val ALL_LISTS = 0L
 
         /** How long a finished row may wait for the repository before it is drawn as stored. */
         private const val SETTLE_MILLIS = 2_000L

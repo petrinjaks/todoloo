@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.todoloo.reminders.ReminderIntents
 import app.todoloo.reminders.ReminderNotifier
 import app.todoloo.ui.TodolooRoot
 import app.todoloo.ui.day.DayViewModel
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         ReminderNotifier.onReminderOpened(this, intent)
         val requested = intent.requestedDay() ?: return
-        day.openRequestedDay(requested)
+        day.openRequestedDay(requested, ReminderIntents.openedTaskId(intent))
         requestedDay = requested
     }
 

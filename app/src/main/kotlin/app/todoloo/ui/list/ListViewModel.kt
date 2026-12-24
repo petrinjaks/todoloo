@@ -23,10 +23,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,6 +61,9 @@ interface ListActions {
     fun setQuickAddText(text: String)
     fun chooseDayOption(option: DayOption)
     fun chooseTimeOption(option: TimeOption)
+
+    /** The list for the new task, or no list with null. */
+    fun chooseListOption(listId: Long?)
     fun pickQuickAddDay(day: LocalDate)
     fun pickQuickAddTime(time: LocalTime)
 
@@ -71,7 +73,7 @@ interface ListActions {
     /** Adds the quick-add draft; false when the text was blank. */
     fun submitQuickAdd(): Boolean
 
-    /** The input lost focus: the draft goes back to no day and no reminder. */
+    /** The input lost focus: the draft goes back to this list, no day and no reminder. */
     fun resetQuickAdd()
 
     /** Where the time picker starts: the next full hour. */
@@ -81,7 +83,7 @@ interface ListActions {
 /**
  * State and actions of one list's screen, or of All when [listId] is null: the three
  * sections, the undo bar, and the quick-add bar, which adds to this list (Home on All) with
- * no day unless one is chosen.
+ * no day unless another list or a day is chosen.
  *
  * One of these lives in the activity's store per list that was opened. Its database flows
  * run only while the list's screen collects them (and a few seconds after, to ride out a
@@ -99,9 +101,9 @@ class ListViewModel(
     private val todayFlow = container.today.today
     private val doneExpanded = MutableStateFlow(false)
 
-    private val lists = container.lists.observeLists()
-        .map { all -> all.map { it.list } }
-        .distinctUntilChanged()
+    /** Shared, so the lists are read once for everything here that needs them. */
+    private val lists = container.lists.observeListsOnly()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     val state: StateFlow<ListUiState> =
         if (listId == null) {
@@ -119,23 +121,29 @@ class ListViewModel(
 
     private val _notice = TimedValue<String>(viewModelScope, NOTICE_MILLIS)
 
-    /** "Added to Sun 20" after a task was given a day, since it then also lives on that day. */
+    /**
+     * "Added to Sun 20" after a task was given a day, since it then also lives on that day,
+     * and "Added to Work" after one was added to a list other than the one shown.
+     */
     val notice: StateFlow<String?> = _notice.value
 
     private val quickAdd = QuickAddController(
         scope = viewModelScope,
         tasks = tasks,
-        listId = listId ?: TaskList.HOME_ID,
+        defaultList = listId ?: TaskList.HOME_ID,
         defaultDay = null,
         allowNoDay = true,
         today = { todayFlow.value },
         clock = container.clock,
-        onAdded = { task -> task.day?.let { _notice.show(Words.addedTo(it, todayFlow.value)) } },
+        onAdded = { task ->
+            val otherList = if (listId == null || task.listId == listId) null else quickAddState.value.placeName(task.listId)
+            Words.addedTo(otherList, task.day, todayFlow.value)?.let(_notice::show)
+        },
     )
 
     val quickAddState: StateFlow<QuickAddUiState> =
-        combine(quickAdd.draft, todayFlow, container.settings.observePresetTimes()) { draft, today, times ->
-            QuickAddUiState.build(draft, today, times, allowNoDay = true, reminderPassed = quickAdd.reminderPassed(draft))
+        combine(quickAdd.draft, todayFlow, container.settings.observePresetTimes(), lists) { draft, today, times, lists ->
+            QuickAddUiState.build(draft, today, times, lists, allowNoDay = true, reminderPassed = quickAdd.reminderPassed(draft))
         }.stateIn(
             viewModelScope,
             // The last value is kept: the draft lives here, and the input starts from its text.
@@ -144,6 +152,7 @@ class ListViewModel(
                 quickAdd.draft.value,
                 todayFlow.value,
                 SettingsRepository.DEFAULT_PRESET_TIMES,
+                lists = emptyList(),
                 allowNoDay = true,
             ),
         )
@@ -227,6 +236,8 @@ class ListViewModel(
             TimeOption.Pick -> Unit // The screen opens the time picker.
         }
     }
+
+    override fun chooseListOption(listId: Long?) = quickAdd.chooseList(listId)
 
     override fun pickQuickAddDay(day: LocalDate) = quickAdd.chooseDay(day)
 

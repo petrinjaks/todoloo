@@ -3,6 +3,7 @@ package app.todoloo.ui.quickadd
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.Formats
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.ui.common.Words
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,8 @@ data class QuickAddDraft(
     val day: LocalDate? = null,
     /** The chosen reminder time; null means no reminder. Always null without a day. */
     val time: LocalTime? = null,
+    /** The chosen list; null means no list. */
+    val listId: Long? = TaskList.HOME_ID,
 )
 
 /** A choice in the day chip row. */
@@ -55,14 +58,20 @@ data class QuickAddUiState(
      * sets the day to today.
      */
     val timeChips: List<QuickAddChip<TimeOption>>,
+    /** One chip per list, then "No list" (null). */
+    val listChips: List<QuickAddChip<Long?>>,
     /** The chosen day, for the calendar's selection. */
     val day: LocalDate?,
     /** The chosen time, for the time picker's starting value. */
     val time: LocalTime?,
-    /** The muted line under the chips while the chosen day and time have already passed. */
+    /** The muted line under the reminder chips while the chosen day and time have already passed. */
     val passedLine: String? = null,
 ) {
     val canAdd: Boolean get() = text.isNotBlank()
+
+    /** Where a task added to [listId] is found: its list by name, or All when it is in none. */
+    fun placeName(listId: Long?): String =
+        if (listId == null) Words.ALL else listChips.firstOrNull { it.option == listId }?.label ?: TaskList.HOME_NAME
 
     companion object {
         /**
@@ -70,12 +79,14 @@ data class QuickAddUiState(
          * ("Mon 21"), then "No day" when [allowNoDay], then "Pick a day". Reminder: No
          * reminder, the three [presets], then "Pick a time". A day or time chosen with a
          * picker that is not one of the fixed chips is shown on the picker's chip, selected.
+         * List: every one of [lists], then "No list".
          * [reminderPassed] (see [QuickAddController.reminderPassed]) adds [Words.REMINDER_PASSED].
          */
         fun build(
             draft: QuickAddDraft,
             today: LocalDate,
             presets: List<LocalTime>,
+            lists: List<TaskList>,
             allowNoDay: Boolean,
             reminderPassed: Boolean = false,
         ): QuickAddUiState {
@@ -113,6 +124,8 @@ data class QuickAddUiState(
                 text = draft.text,
                 dayChips = dayChips,
                 timeChips = timeChips,
+                listChips = lists.map { QuickAddChip<Long?>(it.name, draft.listId == it.id, it.id) } +
+                    QuickAddChip<Long?>("No list", draft.listId == null, null),
                 day = draft.day,
                 time = draft.time,
                 passedLine = Words.REMINDER_PASSED.takeIf { reminderPassed },
@@ -123,16 +136,17 @@ data class QuickAddUiState(
 
 /**
  * The state and behaviour of a quick-add bar, shared by the day screen and the list
- * screens: a parameter decides the list the tasks go into, and [defaultDay] decides the
- * day a new draft starts with (null: no day, which is how list screens use it).
+ * screens: [defaultList] and [defaultDay] decide the list and the day a new draft starts
+ * with (a null day is no day, which is how list screens use it).
  *
  * [today] is read when a reminder is chosen without a day: the day becomes today, since
  * a reminder needs a day. [onAdded] is called with each task once it is stored, so the
  * screen can say where it went.
  *
  * After a task is added the input is emptied and the draft goes back to the defaults: the
- * default day and no reminder, so the next task never lands on a day chosen for the last
- * one. [reset] (called when the input loses focus) does the same but keeps the text.
+ * default day and list and no reminder, so the next task never lands on a day or in a list
+ * chosen for the last one. [reset] (called when the input loses focus) does the same but
+ * keeps the text.
  *
  * [clock] says whether a chosen reminder has already passed ([reminderPassed]): such a
  * reminder never rings, which the bar says in a muted line.
@@ -140,7 +154,7 @@ data class QuickAddUiState(
 class QuickAddController(
     private val scope: CoroutineScope,
     private val tasks: TaskRepository,
-    private val listId: Long,
+    defaultList: Long,
     defaultDay: LocalDate?,
     /** Whether "No day" is offered as a chip. */
     val allowNoDay: Boolean = defaultDay == null,
@@ -149,7 +163,8 @@ class QuickAddController(
     private val onAdded: (NewTask) -> Unit = {},
 ) {
     private var defaultDay: LocalDate? = defaultDay
-    private val _draft = MutableStateFlow(QuickAddDraft(day = defaultDay))
+    private var defaultList: Long = defaultList
+    private val _draft = MutableStateFlow(QuickAddDraft(day = defaultDay, listId = defaultList))
     val draft: StateFlow<QuickAddDraft> = _draft.asStateFlow()
 
     fun setText(text: String) = _draft.update { it.copy(text = text) }
@@ -169,14 +184,23 @@ class QuickAddController(
         }
     }
 
+    /** Chooses a list, or no list with null. */
+    fun chooseList(listId: Long?) = _draft.update { it.copy(listId = listId) }
+
+    /** The list being viewed changed: new drafts start in [listId], and the current one moves there. */
+    fun setDefaultList(listId: Long) {
+        defaultList = listId
+        chooseList(listId)
+    }
+
     /** The day being viewed changed: new drafts start on [day], and the current one moves there. */
     fun setDefaultDay(day: LocalDate?) {
         defaultDay = day
         _draft.update { it.copy(day = day, time = null) }
     }
 
-    /** Back to the default day and no reminder; the typed text stays. */
-    fun reset() = _draft.update { it.copy(day = defaultDay, time = null) }
+    /** Back to the default day and list and no reminder; the typed text stays. */
+    fun reset() = _draft.update { it.copy(day = defaultDay, time = null, listId = defaultList) }
 
     /** Whether [draft] has a reminder whose day and time have already passed. */
     fun reminderPassed(draft: QuickAddDraft = _draft.value): Boolean {
@@ -193,16 +217,16 @@ class QuickAddController(
 
     /**
      * Adds the draft as a task, unless the text is blank. The draft goes back to empty
-     * text, the default day and no reminder at once (so a second tap cannot add it twice).
+     * text, the default day and list and no reminder at once (so a second tap cannot add it twice).
      * Returns whether a task is being added.
      */
     fun submit(): Boolean {
         val current = _draft.value
         if (current.text.isBlank()) return false
-        _draft.value = QuickAddDraft(day = defaultDay)
+        _draft.value = QuickAddDraft(day = defaultDay, listId = defaultList)
         val task = NewTask(
             title = current.text,
-            listId = listId,
+            listId = current.listId,
             day = current.day,
             reminderTime = current.time.takeIf { current.day != null },
         )

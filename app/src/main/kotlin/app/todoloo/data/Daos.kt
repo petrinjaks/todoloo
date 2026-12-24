@@ -135,6 +135,10 @@ interface ListDao {
 
     /** Home first, then by position. */
     @Query("SELECT * FROM lists ORDER BY id = ${TaskList.HOME_ID} DESC, position, id")
+    fun observeAll(): Flow<List<ListEntity>>
+
+    /** Home first, then by position. */
+    @Query("SELECT * FROM lists ORDER BY id = ${TaskList.HOME_ID} DESC, position, id")
     suspend fun all(): List<ListEntity>
 
     @Query("SELECT EXISTS(SELECT 1 FROM lists WHERE id = :listId)")

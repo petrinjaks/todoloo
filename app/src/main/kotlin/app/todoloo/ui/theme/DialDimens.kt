@@ -28,6 +28,10 @@ object DialDimens {
     /** A round key such as the calendar key. */
     val RoundKey = 36.dp
 
+    /** A list key's touch target, and the coloured circle in it. */
+    val ListKey = 44.dp
+    val ListCircle = 28.dp
+
     /** The add key and the input beside it. */
     val AddKey = 44.dp
 

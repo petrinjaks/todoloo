@@ -7,6 +7,7 @@ import app.todoloo.MainActivity
 import app.todoloo.R
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.TaskList
 import app.todoloo.reminders.ReminderTestEnv.Companion.TODAY
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -115,6 +116,21 @@ class ReminderReceiversTest {
         fireOnlyAlarm()
 
         assertEquals("09:30", env.notificationFor(id)!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test
+    fun `reminders fire for every list, and each opens its own task`() = runTest {
+        val lists = listOf(TaskList.HOME_ID, env.lists.create("Work"), env.lists.create("Garden"), null)
+        val ids = lists.map { env.tasks.add(NewTask("In list $it", listId = it, day = TODAY, reminderTime = LocalTime.of(9, 30))) }
+
+        env.clock.advance(Duration.ofMinutes(90))
+        env.alarms.toList().forEach(env::fire)
+
+        for (id in ids) {
+            val tap = shadowOf(env.notificationFor(id)!!.contentIntent).savedIntent
+            assertEquals(id, ReminderIntents.openedTaskId(tap))
+        }
+        assertNull("the summary is about no single task", ReminderIntents.openedTaskId(shadowOf(summary()!!.contentIntent).savedIntent))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package app.todoloo.ui.day
 
 import androidx.lifecycle.SavedStateHandle
+import app.todoloo.domain.NewTask
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.fake.FixedTodaySource
@@ -50,6 +51,21 @@ class DayViewModelTest {
 
     private fun viewModel(saved: SavedStateHandle = SavedStateHandle()) = DayViewModel(container, saved)
 
+    /** The day screen showing every list's tasks. */
+    private fun viewModelOnAll() = viewModel().also { it.showList(null) }
+
+    /** A tap on the list key that TalkBack reads as [spoken]. */
+    private fun DayViewModel.tapList(spoken: String) = showList(state.value.listKeys.single { it.spoken == spoken }.listId)
+
+    /** A tap on the chip with [label] in the list row. */
+    private fun DayViewModel.tapListChip(label: String) =
+        chooseListOption(quickAddState.value.listChips.single { it.label == label }.option)
+
+    private fun DayViewModel.titles() = state.value.open.map { it.title }
+
+    /** What each list key says, the shown one in brackets. */
+    private fun DayViewModel.keys() = state.value.listKeys.map { if (it.selected) "[${it.spoken}]" else it.spoken }
+
     private fun tasks(): List<Task> = container.store.state.value.tasks
 
     private fun added(title: String): Task = tasks().single { it.title == title }
@@ -63,8 +79,8 @@ class DayViewModelTest {
         chooseTimeOption(quickAddState.value.timeChips.single { it.label == label }.option)
 
     @Test
-    fun `Today shows the sample tasks in the repository's order with their meta items`() = test {
-        val state = viewModel().state.value
+    fun `Today on All shows the sample tasks in the repository's order with their meta items`() = test {
+        val state = viewModelOnAll().state.value
         assertTrue(state.loaded)
         assertEquals("Saturday", state.weekday)
         assertEquals("19 December", state.date)
@@ -84,6 +100,197 @@ class DayViewModelTest {
         assertEquals(listOf("Book car service"), state.done.map { it.title })
         assertEquals("Home", state.done.single().listName)
         assertEquals(saturday, state.dayKeys.first())
+    }
+
+    @Test
+    fun `Today opens on Home, and the other lists say how many tasks they have that day`() = test {
+        val vm = viewModel()
+        val state = vm.state.value
+        assertEquals(TaskList.HOME_ID, state.shownList)
+        assertEquals("Home", state.listName)
+        assertEquals("2 open", state.openCount)
+        assertEquals("the carried-over task is included", listOf("Pick up parcel", "Water the plants"), vm.titles())
+        assertTrue("a row does not repeat the list's own name", (state.open + state.done).all { it.listName == null })
+        assertEquals(listOf("All", "[Home]", "Work, 2 open", "Admin, 1 open"), vm.keys())
+        assertEquals(listOf("All", "H", "W", "A"), state.listKeys.map { it.mark })
+        assertEquals(listOf(null, 0, 1, 2), state.listKeys.map { it.colour })
+    }
+
+    @Test
+    fun `a list key shows that list's tasks, open and done`() = test {
+        val vm = viewModel()
+        vm.tapList("Work, 2 open")
+        assertEquals("Work", vm.state.value.listName)
+        assertEquals(listOf("Call the supplier", "Send the revised offer"), vm.titles())
+        assertTrue("the car service was in Home", vm.state.value.done.isEmpty())
+        assertEquals(listOf("All", "Home, 2 open", "[Work]", "Admin, 1 open"), vm.keys())
+
+        vm.tapList("All")
+        assertEquals("All", vm.state.value.listName)
+        assertEquals(5, vm.titles().size)
+        assertEquals(listOf("[All]", "Home, 2 open", "Work, 2 open", "Admin, 1 open"), vm.keys())
+    }
+
+    @Test
+    fun `the counts are those of the shown day, and leave out finished tasks`() = test {
+        val vm = viewModel()
+        vm.selectDay(saturday.plusDays(1))
+        assertEquals(listOf("All", "[Home]", "Work, 1 open", "Admin"), vm.keys())
+        vm.complete(16L)
+        assertEquals(listOf("All", "[Home]", "Work", "Admin"), vm.keys())
+    }
+
+    @Test
+    fun `tasks without a list are counted on All, and seen there`() = test {
+        container.tasks.add(NewTask("Oil the bike", listId = null, day = saturday.minusDays(2)))
+        val vm = viewModel()
+        assertFalse("Oil the bike" in vm.titles())
+        assertEquals("All, 1 open without a list", vm.keys().first())
+
+        vm.showList(null)
+        assertTrue("Oil the bike" in vm.titles())
+        assertEquals("nothing is hidden on All", "[All]", vm.keys().first())
+    }
+
+    @Test
+    fun `an empty list says so without claiming that the day is empty`() = test {
+        val vm = viewModel()
+        vm.selectDay(saturday.plusDays(1))
+        vm.tapList("Admin")
+        assertEquals("Nothing planned in Admin for this day.", vm.state.value.emptyLine)
+        vm.showToday()
+        vm.complete(14L)
+        assertEquals("Nothing to do in Admin today.", vm.state.value.emptyLine)
+        vm.selectDay(saturday.plusDays(4))
+        assertEquals("Nothing planned for this day.", vm.state.value.emptyLine)
+    }
+
+    @Test
+    fun `a new task goes to the list being viewed`() = test {
+        val vm = viewModel()
+        vm.tapList("Work, 2 open")
+        assertEquals("Work", vm.quickAddState.value.listChips.single { it.selected }.label)
+        vm.setQuickAddText("Draft the budget")
+        vm.submitQuickAdd()
+        assertEquals(SampleData.WORK, added("Draft the budget").listId)
+        assertTrue("Draft the budget" in vm.titles())
+        assertNull("it is in view", vm.notice.value)
+    }
+
+    @Test
+    fun `a new task on All goes to Home, unless another list or none is chosen`() = test {
+        val vm = viewModelOnAll()
+        assertEquals(listOf("Home", "Work", "Admin", "No list"), vm.quickAddState.value.listChips.map { it.label })
+        assertEquals("Home", vm.quickAddState.value.listChips.single { it.selected }.label)
+        vm.setQuickAddText("To Home")
+        vm.submitQuickAdd()
+        vm.setQuickAddText("To Work")
+        vm.tapListChip("Work")
+        vm.submitQuickAdd()
+        vm.setQuickAddText("To none")
+        vm.tapListChip("No list")
+        vm.submitQuickAdd()
+
+        assertEquals(TaskList.HOME_ID, added("To Home").listId)
+        assertEquals(SampleData.WORK, added("To Work").listId)
+        assertNull(added("To none").listId)
+        assertTrue(vm.titles().containsAll(listOf("To Home", "To Work", "To none")))
+        assertNull("All shows them all", vm.notice.value)
+    }
+
+    @Test
+    fun `a task for another list, day and time takes typing plus one tap each`() = test {
+        val vm = viewModel()
+        vm.setQuickAddText("Order toner") // typing
+        vm.tapDay("Tomorrow") // tap 1
+        vm.tapTime("14:55") // tap 2
+        vm.tapListChip("Work") // tap 3
+        vm.submitQuickAdd() // tap 4: the add key
+
+        val task = added("Order toner")
+        assertEquals(SampleData.WORK, task.listId)
+        assertEquals(saturday.plusDays(1), task.day)
+        assertEquals(LocalTime.of(14, 55), task.reminderTime)
+        assertEquals("Added to Work, tomorrow", vm.notice.value)
+    }
+
+    @Test
+    fun `a task added to a list that is not shown says where it went`() = test {
+        val vm = viewModel()
+        vm.setQuickAddText("Order toner")
+        vm.tapListChip("Work")
+        vm.submitQuickAdd()
+        assertEquals("Added to Work", vm.notice.value)
+
+        vm.setQuickAddText("Oil the bike")
+        vm.tapListChip("No list")
+        vm.submitQuickAdd()
+        assertEquals("Added to All", vm.notice.value)
+    }
+
+    @Test
+    fun `after adding or losing focus, the draft is back on the viewed list`() = test {
+        val vm = viewModel()
+        fun chosen() = vm.quickAddState.value.listChips.single { it.selected }.label
+        vm.setQuickAddText("Order toner")
+        vm.tapListChip("Work")
+        vm.submitQuickAdd()
+        assertEquals("Home", chosen())
+        vm.tapListChip("No list")
+        vm.resetQuickAdd()
+        assertEquals("Home", chosen())
+        vm.showList(SampleData.ADMIN)
+        assertEquals("Admin", chosen())
+    }
+
+    @Test
+    fun `the shown list stays with the day, survives being recreated, and gives way to Home after a long time away`() = test {
+        val saved = SavedStateHandle()
+        viewModel(saved).showList(SampleData.WORK)
+        val vm = viewModel(saved)
+        vm.selectDay(saturday.plusDays(1))
+        assertEquals("Work", vm.state.value.listName)
+
+        vm.onAppLeft(1_000_000)
+        vm.onAppReturned(1_000_000 + 60_000)
+        assertEquals("Work", vm.state.value.listName)
+        vm.onAppLeft(2_000_000)
+        vm.onAppReturned(2_000_000 + PickedDayRule.AWAY_LIMIT_MILLIS + 1)
+        assertEquals("Home", vm.state.value.listName)
+        assertEquals("Home", vm.quickAddState.value.listChips.single { it.selected }.label)
+    }
+
+    @Test
+    fun `when the shown list is deleted, Home is shown and takes the new tasks`() = test {
+        val vm = viewModel()
+        vm.showList(SampleData.WORK)
+        container.lists.delete(SampleData.WORK)
+        assertEquals("Home", vm.state.value.listName)
+        assertTrue("its tasks moved to Home", "Call the supplier" in vm.titles())
+        vm.setQuickAddText("Buy milk")
+        vm.submitQuickAdd()
+        assertEquals(TaskList.HOME_ID, added("Buy milk").listId)
+    }
+
+    @Test
+    fun `an opened reminder shows the list its task is in`() = test {
+        val vm = viewModel()
+        vm.openRequestedDay(saturday, taskId = 10L)
+        assertEquals("Work", vm.state.value.listName)
+        assertTrue("Call the supplier" in vm.titles())
+
+        val noList = container.tasks.add(NewTask("Oil the bike", listId = null, day = saturday, reminderTime = LocalTime.of(11, 0)))
+        vm.openRequestedDay(saturday, taskId = noList)
+        assertEquals("All", vm.state.value.listName)
+        assertTrue("Oil the bike" in vm.titles())
+    }
+
+    @Test
+    fun `opening the summary of several reminders shows All`() = test {
+        val vm = viewModel()
+        vm.openRequestedDay(saturday, taskId = null)
+        assertEquals("All", vm.state.value.listName)
+        assertEquals("a new task still goes to Home", "Home", vm.quickAddState.value.listChips.single { it.selected }.label)
     }
 
     @Test
@@ -260,7 +467,7 @@ class DayViewModelTest {
 
     @Test
     fun `finishing a task moves it to Done and undo brings it back`() = test {
-        val vm = viewModel()
+        val vm = viewModelOnAll()
         vm.complete(11L)
 
         assertFalse(vm.state.value.open.any { it.id == 11L })
@@ -305,7 +512,7 @@ class DayViewModelTest {
 
     @Test
     fun `swiping on Today moves a task to tomorrow, keeping its time`() = test {
-        val vm = viewModel()
+        val vm = viewModelOnAll()
         assertEquals("Move to tomorrow", vm.state.value.moveLaterLabel)
         vm.moveLater(10L)
         val moved = tasks().single { it.id == 10L }
@@ -346,7 +553,7 @@ class DayViewModelTest {
 
     @Test
     fun `a finish waits for its hold in the view model, drawn finished meanwhile`() = test {
-        val vm = viewModel()
+        val vm = viewModelOnAll()
         vm.complete(11L, holdMillis = 380)
         assertEquals(setOf(11L), vm.finishing.value)
         assertTrue("not yet stored", tasks().single { it.id == 11L }.completedAt == null)
@@ -368,7 +575,7 @@ class DayViewModelTest {
 
     @Test
     fun `the screen follows a change of today`() = test {
-        val vm = viewModel()
+        val vm = viewModelOnAll()
         (container.today as FixedTodaySource).set(saturday.plusDays(1))
 
         val state = vm.state.value
@@ -453,14 +660,16 @@ class DayViewModelTest {
         val startFirst = viewModel()
         startFirst.onAppLeft(1_000_000)
         startFirst.onAppReturned(1_000_000 + 3_600_000)
-        startFirst.openRequestedDay(monday)
+        startFirst.openRequestedDay(monday, taskId = 10L)
         assertEquals(monday, startFirst.state.value.day)
+        assertEquals("Work", startFirst.state.value.listName)
 
         val intentFirst = viewModel()
         intentFirst.onAppLeft(1_000_000)
-        intentFirst.openRequestedDay(monday)
+        intentFirst.openRequestedDay(monday, taskId = 10L)
         intentFirst.onAppReturned(1_000_000 + 3_600_000)
         assertEquals(monday, intentFirst.state.value.day)
+        assertEquals("Work", intentFirst.state.value.listName)
     }
 
     @Test

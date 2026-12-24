@@ -18,8 +18,18 @@ object Words {
         }
     }
 
-    /** "Added to Sun 20": the quiet notice after a task is added somewhere not in view. */
-    fun addedTo(day: LocalDate, today: LocalDate): String = "Added to ${dayInSentence(day, today)}"
+    /**
+     * "Added to Sun 20", "Added to Work" or "Added to Work, tomorrow": the quiet notice after
+     * a task is added somewhere not in view. [list] and [day] are null where the task is in
+     * view as far as they go; with both null there is nothing to say.
+     */
+    fun addedTo(list: String?, day: LocalDate?, today: LocalDate): String? {
+        val places = listOfNotNull(list, day?.let { dayInSentence(it, today) })
+        return if (places.isEmpty()) null else "Added to " + places.joinToString(", ")
+    }
+
+    /** The name of the view of every task, with and without a list. */
+    const val ALL = "All"
 
     /** "1 task", "3 tasks". */
     fun count(n: Int, one: String, many: String = one + "s"): String = "$n ${if (n == 1) one else many}"

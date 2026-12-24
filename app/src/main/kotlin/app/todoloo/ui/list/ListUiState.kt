@@ -53,9 +53,6 @@ data class ListUiState(
     companion object {
         const val MOVE_LABEL = "Move to tomorrow"
 
-        /** The title of the All screen. */
-        const val ALL_NAME = "All"
-
         val Loading = ListUiState(
             name = "",
             homeName = "",
@@ -89,7 +86,7 @@ data class ListUiState(
         /** The All screen: every task, each row naming its list. */
         fun buildAll(rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean): ListUiState =
             sections(rows, today, doneExpanded, showList = true).copy(
-                name = ALL_NAME,
+                name = Words.ALL,
                 emptyLine = if (rows.isEmpty()) "No tasks yet." else "Nothing open.",
             )
 

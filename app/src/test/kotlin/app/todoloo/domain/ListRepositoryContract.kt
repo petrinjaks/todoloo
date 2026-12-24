@@ -90,6 +90,18 @@ abstract class ListRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `the lists without counts have the same order, and follow a new list and a new name`() = runTest {
+        val work = lists.create("Work")
+        lists.create("Garden")
+        assertEquals(lists.getLists(), lists.observeListsOnly().now())
+        assertUpdates(
+            lists.observeListsOnly(),
+            before = { all -> all.single { it.id == work }.name == "Work" },
+            after = { all -> all.single { it.id == work }.name == "Office" },
+        ) { lists.rename(work, "Office") }
+    }
+
+    @Test
     fun `the Lists screen updates when a task is added`() = runTest {
         val work = lists.create("Work")
         assertUpdates(
