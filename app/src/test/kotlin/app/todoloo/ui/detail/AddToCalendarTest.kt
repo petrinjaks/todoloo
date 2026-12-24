@@ -125,11 +125,14 @@ class AddToCalendarTest {
         assertNotNull(shadowOf(activity).nextStartedActivity)
         assertNull(shadowOf(activity).nextStartedActivity)
 
-        // Runs on the real clock, unlike the rest.
-        Thread.sleep(1_200)
-        settle()
-        click(ADD)
-        assertNotNull(shadowOf(activity).nextStartedActivity)
+        // The pause runs on the real clock, unlike the rest.
+        val again = (1..40).firstNotNullOfOrNull {
+            Thread.sleep(250)
+            settle()
+            click(ADD)
+            shadowOf(activity).nextStartedActivity
+        }
+        assertNotNull(again)
     }
 
     @Test

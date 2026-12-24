@@ -14,6 +14,7 @@ data class CalendarEvent(
     val title: String,
     /** The notes, a blank line, and the steps, one to a line. Empty without both. */
     val description: String,
+    /** The day of an all-day event is the one [begin] and [end] fall on, in UTC and on the phone. */
     val allDay: Boolean,
     val begin: Instant,
     val end: Instant,
@@ -33,9 +34,10 @@ data class CalendarEvent(
             val task = detail.task
             val day = task.day ?: return null
             val time = task.reminderTime
-            // Calendar apps read the day of an all-day event in UTC, whatever the phone's zone.
             val begin = if (time == null) {
-                day.atStartOfDay(ZoneOffset.UTC).toInstant()
+                // Some calendar apps read the day in UTC and others in the phone's zone, so
+                // this is the first moment that is on the day in both.
+                maxOf(day.atStartOfDay(ZoneOffset.UTC).toInstant(), day.atStartOfDay(zone).toInstant())
             } else {
                 LocalDateTime.of(day, time).atZone(zone).toInstant()
             }

@@ -46,9 +46,11 @@ class CalendarEventTest {
         for (zone in listOf("Pacific/Kiritimati", "Pacific/Auckland", "Europe/Berlin", "UTC", "America/Los_Angeles", "Pacific/Pago_Pago")) {
             val event = event(task, zone = ZoneId.of(zone))!!
             assertTrue(zone, event.allDay)
-            assertEquals(zone, LocalTime.MIDNIGHT, event.begin.atZone(ZoneOffset.UTC).toLocalTime())
-            assertEquals(zone, day, event.begin.atZone(ZoneOffset.UTC).toLocalDate())
-            assertEquals(zone, day, event.end.atZone(ZoneOffset.UTC).toLocalDate())
+            // Calendar apps differ in which of the two zones they read the day in.
+            for (readIn in listOf(ZoneOffset.UTC, ZoneId.of(zone))) {
+                assertEquals("$zone read in $readIn", day, event.begin.atZone(readIn).toLocalDate())
+                assertEquals("$zone read in $readIn", day, event.end.atZone(readIn).toLocalDate())
+            }
         }
     }
 
