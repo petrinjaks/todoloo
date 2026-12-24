@@ -3,8 +3,8 @@ package app.todoloo.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * The Dial palette. These seven colours are the whole palette: the app is always light
- * and never reads the phone's dark mode or wallpaper colours.
+ * The Dial palette. These seven colours, and [ListColors] for marking lists, are the whole
+ * palette: the app is always light and never reads the phone's dark mode or wallpaper colours.
  */
 object DialColors {
     /** App background, the "device body". */

@@ -1,12 +1,18 @@
 package app.todoloo.ui.quickadd
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -25,15 +31,17 @@ import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.InputPill
+import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 
 /**
  * The quick-add bar: the input pill with the round yellow add key beside it, and, while
- * [expanded] (the input has focus), the day chips and the reminder chips under it, and
- * under those the muted line saying a chosen reminder has already passed.
+ * [expanded] (the input has focus), the day chips, the reminder chips and the list chips
+ * under it, and under the reminder chips the muted line saying a chosen reminder has
+ * already passed. Where the keyboard leaves too little room for them all, they scroll.
  *
- * Tapping a chip calls [onDayOption] or [onTimeOption]; the caller opens the calendar
- * or time picker for the "Pick" options. The add key and the keyboard's action key both
+ * Tapping a chip calls [onDayOption], [onTimeOption] or [onListOption] (null: no list); the
+ * caller opens the calendar or time picker for the "Pick" options. The add key and the keyboard's action key both
  * call [onSubmit], after passing the field's text as it is at that moment to
  * [onTextChange], so a keyboard that commits its last characters and the action in the
  * same frame loses nothing. Chips do not take focus, so the keyboard stays open.
@@ -46,6 +54,7 @@ fun QuickAddBar(
     onSubmit: () -> Unit,
     onDayOption: (DayOption) -> Unit,
     onTimeOption: (TimeOption) -> Unit,
+    onListOption: (Long?) -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
@@ -74,28 +83,49 @@ fun QuickAddBar(
             AddKey(onClick = submit)
         }
         if (expanded) {
-            ChipRow(Modifier.padding(top = 8.dp)) {
-                state.dayChips.forEach { chip ->
-                    Chip(chip.label, chip.selected, onClick = { onDayOption(chip.option) }, surface = ChipSurface.Housing)
-                }
-            }
-            if (state.timeChips.isNotEmpty()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 ChipRow(Modifier.padding(top = 8.dp)) {
-                    state.timeChips.forEach { chip ->
-                        Chip(chip.label, chip.selected, onClick = { onTimeOption(chip.option) }, surface = ChipSurface.Housing)
+                    state.dayChips.forEach { chip ->
+                        Chip(chip.label, chip.selected, onClick = { onDayOption(chip.option) }, surface = ChipSurface.Housing)
                     }
                 }
+                if (state.timeChips.isNotEmpty()) {
+                    ChipRow(Modifier.padding(top = 8.dp)) {
+                        state.timeChips.forEach { chip ->
+                            Chip(chip.label, chip.selected, onClick = { onTimeOption(chip.option) }, surface = ChipSurface.Housing)
+                        }
+                    }
+                }
+                state.passedLine?.let { line ->
+                    DialText(
+                        text = line,
+                        style = DialType.Caption,
+                        maxLines = 2,
+                        modifier = Modifier
+                            .padding(start = 4.dp, end = 4.dp, top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                ListChips(state.listChips, onListOption, Modifier.padding(top = 8.dp))
             }
-            state.passedLine?.let { line ->
-                DialText(
-                    text = line,
-                    style = DialType.Caption,
-                    maxLines = 2,
-                    modifier = Modifier
-                        .padding(start = 4.dp, end = 4.dp, top = 8.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
+        }
+    }
+}
+
+/**
+ * The list chips: one line that scrolls sideways, so the bar is as tall with many lists as
+ * with two. It opens with the chosen list in view.
+ */
+@Composable
+private fun ListChips(chips: List<QuickAddChip<Long?>>, onOption: (Long?) -> Unit, modifier: Modifier = Modifier) {
+    val chosen = chips.indexOfFirst { it.selected }
+    LazyRow(
+        state = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1),
+        horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        items(chips, key = { it.option ?: "none" }) { chip ->
+            Chip(chip.label, chip.selected, onClick = { onOption(chip.option) }, surface = ChipSurface.Housing)
         }
     }
 }

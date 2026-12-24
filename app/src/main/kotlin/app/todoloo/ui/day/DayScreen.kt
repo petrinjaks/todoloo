@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.heading
@@ -42,6 +44,7 @@ import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.GlyphKey
 import app.todoloo.ui.components.KeyGlyph
+import app.todoloo.ui.components.ListKeyRow
 import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
@@ -68,8 +71,8 @@ enum class DayOverlay {
 }
 
 /**
- * The day screen, for Today or any other day: header, day keys, the task panel, the
- * Done section and the quick-add bar, all drawn from [state] and [quickAdd].
+ * The day screen, for Today or any other day: header, list keys, day keys, the task panel,
+ * the Done section and the quick-add bar, all drawn from [state] and [quickAdd].
  *
  * [onReminderChosen] is called whenever the new task is given a reminder time that can
  * still ring, so the caller can ask for notification permission at that moment. [notice]
@@ -129,7 +132,11 @@ fun DayScreen(
                 .padding(start = DialDimens.ScreenPadding, end = DialDimens.ScreenPadding, top = 16.dp, bottom = DialDimens.ScreenPadding),
         ) {
             Header(state, onPickDay = { openPicker(DayOverlay.JumpToDay) }, onOpenLists = onOpenLists)
-            DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
+            // While typing on a short screen the chips take the place of the keys.
+            if (!expanded || LocalConfiguration.current.screenHeightDp >= ROOM_FOR_KEYS_AND_CHIPS) {
+                ListKeys(state, actions, reduce)
+                DayKeys(state, actions, reduce, onPickDay = { openPicker(DayOverlay.JumpToDay) })
+            }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Tasks(
@@ -178,6 +185,7 @@ fun DayScreen(
                         TimeOption.None -> actions.chooseTimeOption(option)
                     }
                 },
+                onListOption = actions::chooseListOption,
                 onFocusChanged = { focused ->
                     if (inputFocused && !focused) actions.resetQuickAdd()
                     inputFocused = focused
@@ -236,7 +244,8 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-            DialText(state.weekday, DialType.Caption)
+            val caption = if (state.listName.isEmpty()) state.weekday else "${state.weekday} · ${state.listName}"
+            DialText(caption, DialType.Caption)
             DialText(state.date, DialType.Date)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -251,6 +260,32 @@ private fun Header(state: DayUiState, onPickDay: () -> Unit, onOpenLists: () -> 
     }
 }
 
+/** The screen height, in dp, from which the keys, the chips and a task or two fit above an open keyboard. */
+private const val ROOM_FOR_KEYS_AND_CHIPS = 760
+
+@Composable
+private fun ListKeys(state: DayUiState, actions: DayActions, reduce: Boolean) {
+    val listState = rememberLazyListState()
+    val shown = state.listKeys.indexOfFirst { it.selected }
+    LaunchedEffect(shown) { listState.reveal(shown, first = if (shown < 4) 0 else shown - 1, reduce) }
+    ListKeyRow(
+        keys = state.listKeys,
+        onShow = actions::showList,
+        state = listState,
+        modifier = Modifier.padding(bottom = 6.dp),
+    )
+}
+
+/**
+ * Scrolls so that [first] is at the start, unless the key at [index] is already fully in
+ * view. With "remove animations" on, the row jumps instead of scrolling.
+ */
+private suspend fun LazyListState.reveal(index: Int, first: Int, reduce: Boolean) {
+    val fully = layoutInfo.visibleItemsInfo.filter { it.offset >= 0 && it.offset + it.size <= layoutInfo.viewportEndOffset }
+    if (index < 0 || fully.any { it.index == index }) return
+    if (reduce) scrollToItem(first) else animateScrollToItem(first)
+}
+
 @Composable
 private fun DayKeys(state: DayUiState, actions: DayActions, reduce: Boolean, onPickDay: () -> Unit) {
     val listState = rememberLazyListState(
@@ -258,12 +293,7 @@ private fun DayKeys(state: DayUiState, actions: DayActions, reduce: Boolean, onP
     )
     LaunchedEffect(state.day, state.dayKeys.first()) {
         val index = state.dayKeys.indexOf(state.day)
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val fully = visible.filter { it.offset >= 0 && it.offset + it.size <= listState.layoutInfo.viewportEndOffset }
-        if (index >= 0 && fully.none { it.index == index }) {
-            // With "remove animations" on, the row jumps instead of scrolling.
-            if (reduce) listState.scrollToItem(firstKeyFor(index)) else listState.animateScrollToItem(firstKeyFor(index))
-        }
+        listState.reveal(index, first = firstKeyFor(index), reduce)
     }
     DayKeyRow(
         days = state.dayKeys,

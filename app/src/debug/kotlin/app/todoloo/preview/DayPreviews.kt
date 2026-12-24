@@ -42,6 +42,7 @@ internal fun DayPreview(
     draft: QuickAddDraft = QuickAddDraft(day = day),
     expanded: Boolean = false,
     overlay: DayOverlay? = null,
+    shownList: Long? = SampleData.HOME,
     prepare: suspend (InMemoryAppContainer) -> UndoUi? = { null },
 ) {
     val container = remember { InMemoryAppContainer.preview() }
@@ -54,10 +55,13 @@ internal fun DayPreview(
                 day = day,
                 open = container.tasks.observeOpenForDay(day, today).first(),
                 done = container.tasks.observeDoneForDay(day, today).first(),
+                lists = container.lists.getLists(),
+                shownList = shownList,
             )
         }
     }
-    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = false)
+    val lists = remember { runBlocking { container.lists.getLists() } }
+    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, lists, allowNoDay = false)
     CompositionLocalProvider(LocalAppContainer provides container, LocalIndication provides DialPress) {
         DayScreen(
             state = state,
@@ -78,6 +82,11 @@ internal fun DayPreview(
 @Composable
 fun TodayPreview() = DayPreview(expanded = true)
 
+/** Every task of the day, each row naming its list. */
+@Preview(name = "Today, all lists", widthDp = 360, heightDp = 720)
+@Composable
+fun TodayAllPreview() = DayPreview(shownList = null)
+
 /** A task being typed, set for tomorrow with the 14:55 reminder: three taps from here. */
 @Preview(name = "Today, adding", widthDp = 360, heightDp = 720)
 @Composable
@@ -86,10 +95,11 @@ fun TodayAddingPreview() = DayPreview(
     expanded = true,
 )
 
-/** Just after ticking "Send the revised offer": it is under Done today, with the undo bar. */
+/** Just after ticking "Send the revised offer" in Work: it is under Done today, with the undo bar. */
 @Preview(name = "Today, undo", widthDp = 360, heightDp = 720)
 @Composable
 fun TodayUndoPreview() = DayPreview(
+    shownList = SampleData.WORK,
     prepare = { container ->
         val completion = container.tasks.complete(11L)!!
         UndoUi("Finished: Send the revised offer", completion)
@@ -124,6 +134,7 @@ fun TimePickerPreview() = DayPreview(
 internal object NoDayActions : DayActions {
     override fun selectDay(day: LocalDate) = Unit
     override fun showToday() = Unit
+    override fun showList(listId: Long?) = Unit
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
     override fun dismissUndo() = Unit
@@ -132,6 +143,7 @@ internal object NoDayActions : DayActions {
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit
+    override fun chooseListOption(listId: Long?) = Unit
     override fun pickQuickAddDay(day: LocalDate) = Unit
     override fun pickQuickAddTime(time: LocalTime) = Unit
     override fun quickAddReminderCanRing(): Boolean = false

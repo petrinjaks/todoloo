@@ -49,7 +49,9 @@ class ListScreenScrollTest {
     fun openScreen() {
         controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
-        val quickAdd = QuickAddUiState.build(QuickAddDraft(), today, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
+        val quickAdd = QuickAddUiState.build(
+            QuickAddDraft(), today, SettingsRepository.DEFAULT_PRESET_TIMES, listOf(TaskList(TaskList.HOME_ID, "Home")), allowNoDay = true,
+        )
         val actions = ListViewModel(InMemoryAppContainer.preview(), TaskList.HOME_ID)
         activity.setContent {
             ListScreen(state, quickAdd, undo = null, notice = null, today, actions, onBack = {}, onOpenTask = {}, onReminderChosen = {})

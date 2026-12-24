@@ -12,7 +12,7 @@ setting a day or a reminder takes one tap.
 - **Private.** No account, no sync, no network permission. Tasks never leave the phone.
 - **Days first.** Today shows what is due, plus anything unfinished from earlier days,
   tagged "from Fri".
-- **One-tap scheduling.** Type a task, tap a day chip and a time chip.
+- **One-tap scheduling.** Type a task, tap a day chip, a time chip and a list chip.
 - **Also:** lists, reminders with Done and Snooze, recurring tasks, steps, notes, and
   backup to one JSON file.
 
@@ -33,13 +33,16 @@ To update, install the newer file over the old one. Your tasks stay.
 
 - **Days:** tap a day key to see that day, or the calendar key for any date. Back
   returns to Today.
-- **Add:** type in the bar at the bottom and pick a day and a reminder from the chips.
+- **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
+  chips. A new task goes to the list being shown unless another is picked.
 - **Finish:** tap the circle. Undo shows for a few seconds.
 - **Edit:** tap a task for its day, reminder, repeat, list, steps and notes.
 - **Postpone:** swipe a task left to move it to tomorrow.
-- **Lists:** the list key on Today opens All, Home and the other lists. Tasks added
-  on Today go to Home. A task without a day waits in its list; a task can also have no
-  list.
+- **Lists:** Today opens on Home. The round keys at the top switch to another list or to
+  All, and a small number on a key counts the open tasks it has that day. A task can also
+  have no list: it is seen, and counted, in All.
+- **Without a day:** such a task waits in its list. The list key beside the calendar key
+  opens the lists with everything in them.
 - **Settings:** on the Lists screen. Preset reminder times, backup, and whether
   reminders can fire on time.
 

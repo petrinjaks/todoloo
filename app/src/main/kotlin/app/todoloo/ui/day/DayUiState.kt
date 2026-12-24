@@ -3,9 +3,12 @@ package app.todoloo.ui.day
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.Formats
+import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRow
 import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.ListKeyModel
 import app.todoloo.ui.components.TaskRowModel
+import app.todoloo.ui.components.listMark
 import java.time.LocalDate
 
 /**
@@ -20,6 +23,12 @@ data class DayUiState(
     val weekday: String,
     /** "19 December" */
     val date: String,
+    /** The list being shown, or null for All. Only its tasks are in [open] and [done]. */
+    val shownList: Long?,
+    /** "Home" or "All"; empty until the repository has answered. */
+    val listName: String,
+    /** All, then Home, then the other lists: the keys that switch between them. */
+    val listKeys: List<ListKeyModel>,
     /** "5 open"; empty when nothing is open. */
     val openCount: String,
     val open: List<TaskRowModel>,
@@ -41,14 +50,68 @@ data class DayUiState(
         /** How many day keys follow today: two months, enough to reach by scrolling. */
         const val DAY_KEY_COUNT = 60
 
-        fun build(today: LocalDate, day: LocalDate, open: List<TaskRow>, done: List<TaskRow>): DayUiState =
-            skeleton(today, day).copy(
+        /**
+         * The screen for [day] showing [shownList] (null: All). [open] and [done] are the
+         * day's tasks in every list, so the keys of the lists not shown can say what they hold.
+         */
+        fun build(
+            today: LocalDate,
+            day: LocalDate,
+            open: List<TaskRow>,
+            done: List<TaskRow>,
+            lists: List<TaskList>,
+            shownList: Long?,
+        ): DayUiState {
+            val base = skeleton(today, day)
+            val all = shownList == null
+            val listName = if (all) Words.ALL else lists.firstOrNull { it.id == shownList }?.name ?: TaskList.HOME_NAME
+            val openHere = if (all) open else open.filter { it.task.listId == shownList }
+            val doneHere = if (all) done else done.filter { it.task.listId == shownList }
+            return base.copy(
+                shownList = shownList,
+                listName = listName,
+                listKeys = listKeys(lists, shownList, open),
                 // An empty day says so in its one quiet line; "0 open" would repeat it.
-                openCount = if (open.isEmpty()) "" else "${open.size} open",
-                open = open.map { rowModel(it, day, today) },
-                done = done.map { rowModel(it, day, today) },
+                openCount = if (openHere.isEmpty()) "" else "${openHere.size} open",
+                open = openHere.map { rowModel(it, day, today, showList = all) },
+                done = doneHere.map { rowModel(it, day, today, showList = all) },
+                // With tasks waiting in other lists, "Nothing to do" would not be true.
+                emptyLine = when {
+                    open.isEmpty() -> base.emptyLine
+                    base.isToday -> "Nothing to do in $listName today."
+                    else -> "Nothing planned in $listName for this day."
+                },
                 loaded = true,
             )
+        }
+
+        /**
+         * All, then [lists]. Each list not shown counts its own tasks in [open]; All counts
+         * the ones without a list, which no other key leads to.
+         */
+        private fun listKeys(lists: List<TaskList>, shownList: Long?, open: List<TaskRow>): List<ListKeyModel> {
+            val counts = open.groupingBy { it.task.listId }.eachCount()
+            val noList = if (shownList == null) 0 else counts[null] ?: 0
+            val all = ListKeyModel(
+                listId = null,
+                mark = Words.ALL,
+                colour = null,
+                selected = shownList == null,
+                count = noList,
+                spoken = if (noList > 0) "All, $noList open without a list" else Words.ALL,
+            )
+            return listOf(all) + lists.map { list ->
+                val count = if (list.id == shownList) 0 else counts[list.id] ?: 0
+                ListKeyModel(
+                    listId = list.id,
+                    mark = listMark(list.name),
+                    colour = list.colour,
+                    selected = list.id == shownList,
+                    count = count,
+                    spoken = if (count > 0) "${list.name}, $count open" else list.name,
+                )
+            }
+        }
 
         /** The screen before the tasks have arrived: header and keys, no rows, no empty line. */
         fun loading(today: LocalDate, day: LocalDate): DayUiState = skeleton(today, day)
@@ -63,6 +126,9 @@ data class DayUiState(
                 day = day,
                 weekday = Formats.weekdayLong(day),
                 date = Formats.dayMonthLong(day),
+                shownList = TaskList.HOME_ID,
+                listName = "",
+                listKeys = emptyList(),
                 openCount = "",
                 open = emptyList(),
                 done = emptyList(),
@@ -74,8 +140,8 @@ data class DayUiState(
             )
         }
 
-        /** One row as the screen draws it, using the rules in [DayRules]. */
-        fun rowModel(row: TaskRow, shownDay: LocalDate, today: LocalDate): TaskRowModel {
+        /** One row as the screen draws it, using the rules in [DayRules]; it names its list only on All. */
+        private fun rowModel(row: TaskRow, shownDay: LocalDate, today: LocalDate, showList: Boolean): TaskRowModel {
             val task = row.task
             return TaskRowModel(
                 id = task.id,
@@ -84,7 +150,7 @@ data class DayUiState(
                 carriedTag = DayRules.carriedFrom(task, shownDay, today)?.let { DayRules.carriedLabel(it, today) },
                 repeatLabel = task.repeatRule?.shortLabel,
                 stepsLabel = if (row.stepsTotal > 0) "${row.stepsDone} of ${row.stepsTotal}" else null,
-                listName = row.listName,
+                listName = row.listName.takeIf { showList },
                 time = task.reminderTime?.let(Formats::time),
                 reminderLive = DayRules.reminderIsLive(task, shownDay),
             )

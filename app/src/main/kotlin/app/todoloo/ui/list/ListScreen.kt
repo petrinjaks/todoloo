@@ -238,6 +238,7 @@ fun ListScreen(
                         TimeOption.None -> actions.chooseTimeOption(option)
                     }
                 },
+                onListOption = actions::chooseListOption,
                 onFocusChanged = { focused ->
                     if (inputFocused && !focused) actions.resetQuickAdd()
                     inputFocused = focused

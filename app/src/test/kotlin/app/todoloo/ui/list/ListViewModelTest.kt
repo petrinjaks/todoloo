@@ -274,6 +274,28 @@ class ListViewModelTest {
     }
 
     @Test
+    fun `a task added on a list can go to another list or to none, and says so`() = test {
+        val vm = listVm(SampleData.WORK)
+        fun tapList(label: String) = vm.chooseListOption(vm.quickAddState.value.listChips.single { it.label == label }.option)
+        assertEquals(listOf("Home", "Work", "Admin", "No list"), vm.quickAddState.value.listChips.map { it.label })
+        assertEquals("Work", vm.quickAddState.value.listChips.single { it.selected }.label)
+
+        vm.setQuickAddText("Renew the licence")
+        tapList("Admin")
+        vm.submitQuickAdd()
+        assertEquals(SampleData.ADMIN, added("Renew the licence").listId)
+        assertEquals("Added to Admin", vm.notice.value)
+        assertEquals("the next one goes to this list again", "Work", vm.quickAddState.value.listChips.single { it.selected }.label)
+
+        vm.setQuickAddText("Oil the bike")
+        tapList("No list")
+        vm.tapDay("Tomorrow")
+        vm.submitQuickAdd()
+        assertNull(added("Oil the bike").listId)
+        assertEquals("Added to All, tomorrow", vm.notice.value)
+    }
+
+    @Test
     fun `nothing is read from the database while the list is not shown`() = test {
         val vm = ListViewModel(container, SampleData.HOME, dispatcher)
         assertFalse("not collected: still loading", vm.state.value.loaded)
