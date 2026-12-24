@@ -38,6 +38,11 @@ class RoomListRepository(private val db: TodolooDatabase) : ListRepository {
         lists.rename(listId, clean)
     }
 
+    override suspend fun setColour(listId: Long, colour: Int) {
+        require(colour in 0 until TaskList.COLOUR_COUNT) { "There is no list colour $colour" }
+        lists.setColour(listId, colour)
+    }
+
     override suspend fun delete(listId: Long) {
         require(listId != TaskList.HOME_ID) { "Home cannot be deleted" }
         db.withTransaction {

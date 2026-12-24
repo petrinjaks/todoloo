@@ -3,6 +3,7 @@ package app.todoloo.fake
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
 import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.Step
@@ -68,6 +69,11 @@ class InMemoryTaskRepository(
 
     override fun observeOpenCount(): Flow<Int> =
         store.state.map { s -> s.tasks.count { !it.isDone } }.distinctUntilChanged()
+
+    override fun observeOpenDays(): Flow<Set<OpenDay>> =
+        store.state.map { s ->
+            s.tasks.filter { !it.isDone }.mapNotNull { task -> task.day?.let { OpenDay(it, task.listId) } }.toSet()
+        }.distinctUntilChanged()
 
     override fun observeTask(taskId: Long): Flow<TaskDetail?> =
         store.state.map { s ->

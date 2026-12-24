@@ -49,8 +49,8 @@ interface ListActions {
     fun moveToTomorrow(taskId: Long)
     fun toggleDone()
 
-    /** Renames the list; a blank name is ignored. */
-    fun rename(name: String)
+    /** Saves the list's name and its colour number; a blank name is ignored. */
+    fun editList(name: String, colour: Int)
 
     /** Deletes the list; its tasks move to Home. */
     fun deleteList()
@@ -203,9 +203,12 @@ class ListViewModel(
         doneExpanded.value = !doneExpanded.value
     }
 
-    override fun rename(name: String) {
-        if (name.isBlank() || listId == null) return
-        viewModelScope.launch { container.lists.rename(listId, name) }
+    override fun editList(name: String, colour: Int) {
+        if (listId == null) return
+        viewModelScope.launch {
+            if (name.isNotBlank()) container.lists.rename(listId, name)
+            container.lists.setColour(listId, colour)
+        }
     }
 
     override fun deleteList() {

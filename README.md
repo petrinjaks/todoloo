@@ -32,7 +32,8 @@ To update, install the newer file over the old one. Your tasks stay.
 ## Using it
 
 - **Days:** tap a day key to see that day, or the calendar key for any date. Back
-  returns to Today.
+  returns to Today. In the calendar, swipe sideways to change the month; dots in the
+  colours of your lists mark the days with open tasks, grey for a task without a list.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
   chips. A new task goes to the list being shown (Home on All) unless another is picked.
 - **Finish:** tap the circle. Undo shows for a few seconds.
@@ -40,7 +41,8 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Postpone:** swipe a task left to move it to tomorrow.
 - **Lists:** Today opens on Home. The round keys at the top switch to another list or to
   All, and a small number on a key counts the open tasks it has that day. A task can also
-  have no list: it is seen, and counted, in All.
+  have no list: it is seen, and counted, in All. **Edit** on a list's own screen changes its
+  name and colour.
 - **Without a day:** such a task waits in its list. The list key beside the calendar key
   opens the lists with everything in them.
 - **Settings:** on the Lists screen. Preset reminder times, backup, and whether

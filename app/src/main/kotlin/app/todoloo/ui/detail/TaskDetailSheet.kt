@@ -55,13 +55,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
+import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.common.ConfirmContent
 import app.todoloo.ui.components.CheckSize
 import app.todoloo.ui.components.CheckTarget
 import app.todoloo.ui.components.Chip
 import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
-import app.todoloo.ui.components.DialCalendar
 import app.todoloo.ui.components.DialSheet
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
@@ -157,7 +157,7 @@ fun TaskDetailSheet(
                 onPickDay = { focusManager.clearFocus(); mode = DetailMode.PickDay },
                 onPickTime = { focusManager.clearFocus(); mode = DetailMode.PickTime },
             )
-            DetailMode.PickDay -> DialCalendar(
+            DetailMode.PickDay -> TaskCalendar(
                 today = state.today,
                 selected = state.day,
                 onPick = { day ->

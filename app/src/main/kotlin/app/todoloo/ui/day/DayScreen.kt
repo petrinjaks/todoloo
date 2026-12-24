@@ -40,8 +40,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.components.DayKeyRow
-import app.todoloo.ui.components.DialCalendar
 import app.todoloo.ui.components.DialMotion
 import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialSheet
@@ -209,7 +209,7 @@ fun DayScreen(
 
         when (overlay) {
             DayOverlay.JumpToDay -> DialSheet(onDismiss = ::closePicker) {
-                DialCalendar(
+                TaskCalendar(
                     today = state.today,
                     selected = state.day,
                     onPick = { day ->
@@ -220,7 +220,7 @@ fun DayScreen(
                 )
             }
             DayOverlay.TaskDay -> DialSheet(onDismiss = ::closePicker) {
-                DialCalendar(
+                TaskCalendar(
                     today = state.today,
                     selected = quickAdd.day,
                     onPick = { day ->

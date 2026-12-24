@@ -493,6 +493,38 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `the open days name each list with an unfinished task on a day once`() = runTest {
+        val work = lists.create("Work")
+        val sunday = today.plusDays(1)
+        add("Bins")
+        add("Plants")
+        add("Report", listId = work)
+        add("Pump", sunday, listId = null)
+        add("Parcel", today.minusDays(1))
+        add("Some day", day = null)
+        tasks.complete(add("Finished", today.plusDays(2)))
+        assertEquals(
+            setOf(
+                OpenDay(today, TaskList.HOME_ID),
+                OpenDay(today, work),
+                OpenDay(sunday, null),
+                OpenDay(today.minusDays(1), TaskList.HOME_ID),
+            ),
+            tasks.observeOpenDays().now(),
+        )
+    }
+
+    @Test
+    fun `a repeating task is on one open day, which moves on when it is finished`() = runTest {
+        val id = addRepeating("Plants", RepeatRule.Daily)
+        assertUpdates(
+            tasks.observeOpenDays(),
+            before = { it == setOf(OpenDay(today, TaskList.HOME_ID)) },
+            after = { it == setOf(OpenDay(today.plusDays(1), TaskList.HOME_ID)) },
+        ) { tasks.complete(id) }
+    }
+
+    @Test
     fun `tasks with reminders are the unfinished ones with a day and a time`() = runTest {
         add("Timed", time = LocalTime.of(14, 55))
         add("Untimed")

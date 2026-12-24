@@ -138,7 +138,7 @@ fun ListDoneOpenPreview() = ListPreview(SampleData.HOME, doneExpanded = true, pr
 @Composable
 fun ListAddingPreview() = ListPreview(SampleData.WORK, draft = QuickAddDraft(text = "Draft the budget", listId = SampleData.WORK), expanded = true)
 
-/** "Edit" on a list: rename it, or start deleting it. */
+/** "Edit" on a list: change its name or colour, or start deleting it. */
 @Preview(name = "List, edit", widthDp = 360, heightDp = 720)
 @Composable
 fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
@@ -148,7 +148,7 @@ fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
 @Composable
 fun ListDeletePreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.ConfirmDelete)
 
-/** "Edit" on Home: it can be renamed, but there is no "Delete list". */
+/** "Edit" on Home: its name and colour can change, but there is no "Delete list". */
 @Preview(name = "Home, edit", widthDp = 360, heightDp = 720)
 @Composable
 fun HomeEditPreview() = ListPreview(SampleData.HOME, overlay = ListOverlay.Edit)
@@ -273,7 +273,7 @@ private object NoListActions : ListActions {
     override fun reopen(taskId: Long) = Unit
     override fun moveToTomorrow(taskId: Long) = Unit
     override fun toggleDone() = Unit
-    override fun rename(name: String) = Unit
+    override fun editList(name: String, colour: Int) = Unit
     override fun deleteList() = Unit
     override fun clearDone() = Unit
     override fun setQuickAddText(text: String) = Unit

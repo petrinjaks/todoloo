@@ -46,6 +46,9 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM tasks WHERE completedAt IS NULL")
     fun observeOpenCount(): Flow<Int>
 
+    @Query("SELECT DISTINCT day, listId FROM tasks WHERE completedAt IS NULL AND day IS NOT NULL")
+    fun observeOpenDays(): Flow<List<OpenDayEntity>>
+
     /** The task and its steps, read together so the two never disagree. */
     @Transaction
     @Query("SELECT * FROM tasks WHERE id = :taskId")
@@ -158,6 +161,9 @@ interface ListDao {
 
     @Query("UPDATE lists SET name = :name WHERE id = :listId")
     suspend fun rename(listId: Long, name: String)
+
+    @Query("UPDATE lists SET colour = :colour WHERE id = :listId")
+    suspend fun setColour(listId: Long, colour: Int)
 
     @Query("DELETE FROM lists WHERE id = :listId")
     suspend fun delete(listId: Long)
