@@ -85,6 +85,10 @@ fun DialCalendar(
 ) {
     val opensOn = pageOf(selected ?: today)
     val pager = key(opensOn) { rememberPagerState(initialPage = opensOn) { PAGE_COUNT } }
+    // A rotation in the middle of a swipe brings the pager back between two months.
+    LaunchedEffect(pager) {
+        if (pager.currentPageOffsetFraction != 0f) pager.scrollToPage(pager.currentPage)
+    }
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val numbers = remember(measurer) { List(31) { measurer.measure("${it + 1}", DialType.Row) } }
     // The months on either side are laid out once the sheet has slid in: opening it takes

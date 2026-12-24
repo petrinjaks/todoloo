@@ -13,8 +13,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -32,6 +35,7 @@ import app.todoloo.ui.theme.ListColors
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,13 +67,19 @@ class DialCalendarTest {
     private lateinit var controller: ActivityController<ComponentActivity>
     private lateinit var composeView: View
     private var picked: LocalDate? = null
+    private var savedState by mutableStateOf(SaveableStateRegistry(restoredValues = null) { true })
+    private var open by mutableStateOf(true)
 
     @Before
     fun openCalendar() {
         controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
         activity.setContent {
-            Box(Modifier.background(DialColors.Panel)) { DialCalendar(today, selected, marks, onPick = { picked = it }, onCancel = {}) }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides savedState) {
+                Box(Modifier.background(DialColors.Panel)) {
+                    if (open) DialCalendar(today, selected, marks, onPick = { picked = it }, onCancel = {})
+                }
+            }
         }
         shadowOf(Looper.getMainLooper()).idle()
         composeView = checkNotNull(activity.window.decorView.findRoot())
@@ -101,6 +111,30 @@ class DialCalendarTest {
         swipe(from = 60f, to = 300f)
         assertNotNull(heading("November 2026"))
         assertNull("a swipe picks no day", picked)
+    }
+
+    @Test
+    fun `a rotation in the middle of a swipe leaves a whole month in view`() {
+        val monday = day("Monday 14 December")!!.boundsInRoot
+        for (dragged in listOf(60f, 120f, 170f, 240f)) {
+            drag(from = 320f, to = 320f - dragged)
+            assertNotEquals("the swipe is under way", monday, (day("Monday 14 December") ?: day("Monday 11 January"))!!.boundsInRoot)
+            rotate()
+            val shown = if (heading("December 2026") != null) "Monday 14 December" else "Monday 11 January"
+            assertEquals("after $dragged", monday, day(shown)!!.boundsInRoot)
+            if (heading("January 2027") != null) tap("Previous month")
+            settle()
+        }
+    }
+
+    /** What a rotation does to the calendar: it goes, and is built again from the state it saved. */
+    private fun rotate() {
+        val saved = savedState.performSave()
+        open = false
+        settle()
+        savedState = SaveableStateRegistry(saved) { true }
+        open = true
+        settle()
     }
 
     @Test
@@ -279,6 +313,13 @@ class DialCalendarTest {
     private fun Bitmap.under(key: Rect, dx: Float) = at(key.center.x + dx, key.bottom + 4.5f)
 
     private fun swipe(from: Float, to: Float) {
+        val lift = drag(from, to)
+        lift()
+        settle()
+    }
+
+    /** Moves a finger sideways and leaves it down. Returns what lifts it. */
+    private fun drag(from: Float, to: Float): () -> Unit {
         val y = 200f // Among the weeks.
         val start = SystemClock.uptimeMillis()
         fun send(action: Int, x: Float) {
@@ -289,8 +330,7 @@ class DialCalendarTest {
         }
         send(MotionEvent.ACTION_DOWN, from)
         for (step in 1..8) send(MotionEvent.ACTION_MOVE, from + (to - from) * step / 8)
-        send(MotionEvent.ACTION_UP, to)
-        settle()
+        return { send(MotionEvent.ACTION_UP, to) }
     }
 
     private fun tap(spoken: String) {
