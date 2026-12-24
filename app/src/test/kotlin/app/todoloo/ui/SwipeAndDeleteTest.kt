@@ -1,6 +1,8 @@
 package app.todoloo.ui
 
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -13,7 +15,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.Task
 import app.todoloo.fake.InMemoryAppContainer
+import app.todoloo.fake.SampleData
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,12 +34,13 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-/** Deleting a task in its sheet, through the whole app: no question, and Undo on the screen under the sheet. */
+/** Swiping tasks and deleting them in their sheet, through the whole app: no question, and Undo on the screen shown. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h720dp-mdpi")
-class DeleteWithUndoTest {
+class SwipeAndDeleteTest {
 
     private val container = InMemoryAppContainer.preview()
+    private val tomorrow = SampleData.REFERENCE_DAY.plusDays(1)
     private lateinit var controller: ActivityController<ComponentActivity>
     private lateinit var composeView: View
 
@@ -68,6 +73,64 @@ class DeleteWithUndoTest {
         click("Lists")
         click("Home")
         deleteAndUndo()
+    }
+
+    @Test
+    fun `on Today a task swiped left is deleted, and one swiped right goes to tomorrow`() {
+        checkSwipe("Pick up parcel", by = -200f, says = "Deleted: Pick up parcel") { assertNull(task("Pick up parcel")) }
+        checkSwipe("Pick up parcel", by = 200f, says = "Moved to tomorrow: Pick up parcel") {
+            assertEquals(tomorrow, task("Pick up parcel")?.day)
+        }
+    }
+
+    @Test
+    fun `in a list a task swiped left is deleted, and one swiped right goes to tomorrow, with or without a day`() {
+        click("Lists")
+        click("Home")
+        for (title in listOf("Plan the spring trip", "Pick up parcel")) {
+            checkSwipe(title, by = -200f, says = "Deleted: $title") { assertNull(task(title)) }
+            checkSwipe(title, by = 200f, says = "Moved to tomorrow: $title") { assertEquals(tomorrow, task(title)?.day) }
+        }
+    }
+
+    @Test
+    fun `a finished task is deleted by a swipe to the left, on Today and in a list`() {
+        val title = "Book car service"
+        checkSwipe(title, by = -200f, says = "Deleted: $title") { assertNull(task(title)) }
+        click("Lists")
+        click("Home")
+        click("Show")
+        checkSwipe(title, by = -200f, says = "Deleted: $title") { assertNull(task(title)) }
+    }
+
+    /** Swipes the task, checks the undo bar and with [change] what was stored, then undoes it. */
+    private fun checkSwipe(title: String, by: Float, says: String, change: () -> Unit) {
+        val before = container.store.state.value.tasks.toSet()
+        swipe(await(title), by)
+        assertNotNull(says, node(says))
+        change()
+
+        click("Undo")
+        assertNull(node(says))
+        assertEquals(before, container.store.state.value.tasks.toSet())
+        await(title)
+    }
+
+    private fun task(title: String): Task? = container.store.state.value.tasks.singleOrNull { it.title == title }
+
+    /** Moves a finger over [row], [by] pixels to the side. */
+    private fun swipe(row: SemanticsNode, by: Float) {
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, row.boundsInRoot.center.y, 0)
+            composeView.dispatchTouchEvent(event)
+            event.recycle()
+            idle(16)
+        }
+        send(MotionEvent.ACTION_DOWN, 180f)
+        for (step in 1..8) send(MotionEvent.ACTION_MOVE, 180f + by * step / 8)
+        send(MotionEvent.ACTION_UP, 180f + by)
+        settle()
     }
 
     private fun deleteAndUndo() {

@@ -7,7 +7,8 @@ import java.time.ZonedDateTime
 
 /**
  * Keeps the phone's alarms in step with the tasks. Repositories call this after every
- * write; nothing else needs to.
+ * write. The undo bar uses [ringsAt] and [snooze] to bring back a reminder that the undone
+ * change had dropped. Nothing else needs to call this.
  *
  * A task has a reminder to fire when it is unfinished and has both a day and a reminder
  * time. It fires once, at that time on that day. A task that is carried over to a later

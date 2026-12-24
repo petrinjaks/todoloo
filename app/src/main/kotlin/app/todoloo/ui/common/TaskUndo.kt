@@ -1,6 +1,7 @@
 package app.todoloo.ui.common
 
 import app.todoloo.domain.ReminderScheduler
+import app.todoloo.domain.Task
 import app.todoloo.domain.TaskRepository
 import app.todoloo.ui.components.DialMotion
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +35,7 @@ class TaskUndo(
         val task = tasks.getTask(taskId) ?: return
         val rings = reminders.ringsAt(taskId)
         val completion = tasks.complete(taskId) ?: return
-        show("Finished: ${task.title}", taskId, rings) { tasks.undoComplete(completion) }
+        show("Finished: ${task.title}", task, rings) { tasks.undoComplete(completion) }
     }
 
     /** Moves the task to [day], given that the current date is [today]. */
@@ -42,7 +43,7 @@ class TaskUndo(
         val task = tasks.getTask(taskId) ?: return
         val rings = reminders.ringsAt(taskId)
         tasks.update(task.movedTo(day, today))
-        show("Moved to ${Words.dayInSentence(day, today)}: ${task.title}", taskId, rings) {
+        show("Moved to ${Words.dayInSentence(day, today)}: ${task.title}", task, rings) {
             tasks.getTask(taskId)?.let { tasks.update(it.movedBackTo(task, today)) }
         }
     }
@@ -51,7 +52,7 @@ class TaskUndo(
     suspend fun delete(taskId: Long) {
         val rings = reminders.ringsAt(taskId)
         val deleted = tasks.delete(taskId) ?: return
-        show("Deleted: ${deleted.task.title}", taskId, rings) { tasks.restore(deleted) }
+        show("Deleted: ${deleted.task.title}", deleted.task, rings) { tasks.restore(deleted) }
     }
 
     /** Reverses the change the bar is about, and takes the bar away. */
@@ -62,14 +63,19 @@ class TaskUndo(
     }
 
     /**
-     * Offers [reverse]. The change dropped a reminder that was to show at [rings]; after
-     * [reverse] it does so again, also a snoozed one and one that came due in the meantime.
+     * Offers [reverse], after a change to a task that was [before]. The change dropped its
+     * reminder, which was to show at [rings]; after [reverse] it does so again, also a snoozed
+     * one and one that came due in the meantime, unless another time was chosen since.
      */
-    private fun show(message: String, taskId: Long, rings: Instant?, reverse: suspend () -> Unit) =
+    private fun show(message: String, before: Task, rings: Instant?, reverse: suspend () -> Unit) =
         _bar.show(
             UndoUi(message) {
                 reverse()
-                if (rings != null) tasks.getTask(taskId)?.let { reminders.snooze(it, rings) }
+                if (rings != null) {
+                    tasks.getTask(before.id)
+                        ?.takeIf { it.day == before.day && it.reminderTime == before.reminderTime }
+                        ?.let { reminders.snooze(it, rings) }
+                }
             },
         )
 }

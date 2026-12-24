@@ -277,6 +277,18 @@ class ReminderReceiversTest {
     }
 
     @Test
+    fun `a reminder changed to a time that has passed does not show at its old time when a move is undone`() = runTest {
+        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(14, 0)))
+        env.undo.move(id, TODAY.plusDays(1), TODAY)
+        env.tasks.update(env.task(id)!!.copy(reminderTime = LocalTime.of(7, 0)))
+        env.undo.undo()
+        env.idle()
+
+        assertEquals(TODAY, env.task(id)!!.day)
+        assertTrue(env.alarms.isEmpty())
+    }
+
+    @Test
     fun `undoing a finish, a move or a delete brings the snooze back`() = runTest {
         val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 0)))
         env.clock.advance(Duration.ofHours(1))

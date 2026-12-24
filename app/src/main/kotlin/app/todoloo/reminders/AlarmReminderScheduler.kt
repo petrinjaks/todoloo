@@ -23,13 +23,14 @@ import java.time.LocalDate
  * - Only a reminder still in the future gets an alarm. A reminder whose time has passed is
  *   never scheduled, so a carried-over task does not fire again, and a time picked after it
  *   has passed (07:00 chosen at 15:00) is never shown late.
- * - The one exception: a reminder that was armed and came due while the phone was off is
- *   shown once by [rescheduleAll] when the phone starts, if its day is still today.
+ * - Two exceptions: a reminder that was armed and came due while the phone was off is shown
+ *   once by [rescheduleAll] when the phone starts, if its day is still today; and one that
+ *   came due between a change to its task and the undo of that change is shown by [snooze].
  * - "Snooze 1 hour" keeps a snooze for the task; its alarm survives a restart. Setting a
  *   new future reminder, finishing the task or removing its reminder drops the snooze.
  *
- * The repositories call [sync] and [cancel]; the receivers in this package call the
- * internal entry points. [tasks] and [lists] are providers because the task repository
+ * The repositories call [sync] and [cancel], the undo bar [ringsAt] and [snooze]; the
+ * receivers in this package call the internal entry points. [tasks] and [lists] are providers because the task repository
  * itself is built with this scheduler.
  */
 class AlarmReminderScheduler(

@@ -133,11 +133,12 @@ class TaskRowSwipeTest {
 
     @Test
     fun `a second swipe before the row is gone does nothing`() {
-        drag(200f)()
-        idle(300)
-        drag(150f)()
-        idle(300)
-        assertEquals(listOf("move"), done)
+        val calls = soonAfterSwipe {
+            drag(150f)()
+            idle(300)
+            done.toList()
+        }
+        assertEquals(listOf("move"), calls)
     }
 
     @Test
@@ -168,24 +169,34 @@ class TaskRowSwipeTest {
 
     @Test
     fun `a row that stays after its swipe is back as soon as it shows the change, and otherwise after a while`() {
-        swipeAway()
-        model = model.copy(dayLabel = "Tomorrow")
-        idle(100)
-        assertEquals(0f, rowLeft())
+        val places = soonAfterSwipe {
+            val away = rowLeft()
+            model = model.copy(dayLabel = if (model.dayLabel == null) "Tomorrow" else null)
+            idle(100)
+            away to rowLeft()
+        }
+        assertEquals(360f to 0f, places)
 
-        swipeAway()
+        assertEquals(360f, soonAfterSwipe { rowLeft() })
         awaitRowBack()
-        assertEquals(listOf("move", "move"), done)
     }
 
-    /** Swipes the row to the right and sees it gone, unless this took so long that it is back already. */
-    private fun swipeAway() {
-        val lift = drag(200f)
-        val start = System.nanoTime()
-        lift()
-        idle(300)
-        val left = rowLeft()
-        if (System.nanoTime() - start < Duration.ofMillis(900).toNanos()) assertEquals("swiped away", 360f, left)
+    /**
+     * Swipes the row to the right and returns what [look] finds before the row can be back by
+     * itself. That wait is in real time, so on a machine that was too slow it is done again.
+     */
+    private fun <T> soonAfterSwipe(look: () -> T): T {
+        repeat(10) {
+            done.clear()
+            val lift = drag(200f)
+            val start = System.nanoTime()
+            lift()
+            idle(300)
+            val found = look()
+            if (System.nanoTime() - start < Duration.ofMillis(900).toNanos()) return found
+            awaitRowBack()
+        }
+        error("Too slow to look at the row before it was back")
     }
 
     /** Waits until a row that is still there comes back after its swipe. That wait is in real time. */
