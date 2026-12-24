@@ -14,11 +14,11 @@ import java.time.ZoneOffset
 
 class CalendarEventTest {
 
-    private val zagreb = ZoneId.of("Europe/Zagreb")
+    private val berlin = ZoneId.of("Europe/Berlin")
     private val day = LocalDate.of(2026, 12, 19)
     private val task = Task(id = 1, title = "Renew passport", day = day, createdAt = Instant.EPOCH)
 
-    private fun event(task: Task, steps: List<Step> = emptyList(), typedStep: String = "", zone: ZoneId = zagreb) =
+    private fun event(task: Task, steps: List<Step> = emptyList(), typedStep: String = "", zone: ZoneId = berlin) =
         CalendarEvent.of(TaskDetail(task, steps), typedStep, zone)
 
     private fun step(id: Long, title: String, parentId: Long? = null, done: Boolean = false) =
@@ -43,7 +43,7 @@ class CalendarEventTest {
 
     @Test
     fun `without a reminder it is the whole day, on the task's day in every time zone`() {
-        for (zone in listOf("Pacific/Kiritimati", "Pacific/Auckland", "Europe/Zagreb", "UTC", "America/Los_Angeles", "Pacific/Pago_Pago")) {
+        for (zone in listOf("Pacific/Kiritimati", "Pacific/Auckland", "Europe/Berlin", "UTC", "America/Los_Angeles", "Pacific/Pago_Pago")) {
             val event = event(task, zone = ZoneId.of(zone))!!
             assertTrue(zone, event.allDay)
             assertEquals(zone, LocalTime.MIDNIGHT, event.begin.atZone(ZoneOffset.UTC).toLocalTime())
