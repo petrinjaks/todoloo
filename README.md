@@ -37,7 +37,7 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Finish:** tap the circle. Undo shows for a few seconds.
 - **Edit:** tap a task for its day, reminder, repeat, list, steps and notes.
 - **Postpone:** swipe a task left to move it to tomorrow.
-- **Lists:** the list key on Today opens All, Home and your other lists. Tasks added
+- **Lists:** the list key on Today opens All, Home and the other lists. Tasks added
   on Today go to Home. A task without a day waits in its list; a task can also have no
   list.
 - **Settings:** on the Lists screen. Preset reminder times, backup, and whether

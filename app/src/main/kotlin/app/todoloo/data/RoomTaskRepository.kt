@@ -12,8 +12,10 @@ import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.time.Instant
@@ -62,10 +64,14 @@ class RoomTaskRepository(
     }
 
     override fun observeList(listId: Long): Flow<List<TaskRow>> =
-        tasks.observeList(listId).map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        tasks.observeList(listId).toRows()
 
     override fun observeAll(): Flow<List<TaskRow>> =
-        tasks.observeAll().map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        tasks.observeAll().toRows()
+
+    /** Off the main thread: these hold every finished task too, which can be many. */
+    private fun Flow<List<TaskRowEntity>>.toRows(): Flow<List<TaskRow>> =
+        map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun observeOpenCount(): Flow<Int> = tasks.observeOpenCount().distinctUntilChanged()
 

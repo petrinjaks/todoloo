@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
@@ -74,6 +75,30 @@ class TodolooDatabaseTest {
         data.tasks.addStep(drop, "Dropped step")
         data.tasks.delete(drop)
         assertEquals(listOf("Kept step"), data.database.steps().all().map { it.title })
+        data.database.close()
+    }
+
+    @Test
+    fun `the next occurrence of a repeating task keeps which step is under which`() = runBlocking {
+        val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
+        val id = data.tasks.add(NewTask("Pack", day = today))
+        data.tasks.update(data.tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily))
+        val clothes = data.tasks.addStep(id, "Clothes")
+        val papers = data.tasks.addStep(id, "Papers")
+        data.database.steps().insertAll(
+            listOf(
+                StepEntity(taskId = id, title = "Passport", done = true, position = 0, parentId = papers),
+                StepEntity(taskId = id, title = "Socks", done = false, position = 0, parentId = clothes),
+            ),
+        )
+
+        val next = data.database.steps().forTask(data.tasks.complete(id)!!.nextTaskId!!)
+        val titles = next.associate { it.id to it.title }
+        assertEquals(
+            mapOf("Clothes" to null, "Papers" to null, "Passport" to "Papers", "Socks" to "Clothes"),
+            next.associate { step -> step.title to step.parentId?.let(titles::getValue) },
+        )
+        assertTrue(next.none { it.done })
         data.database.close()
     }
 

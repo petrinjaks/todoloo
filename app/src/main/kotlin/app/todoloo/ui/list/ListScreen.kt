@@ -312,29 +312,24 @@ private fun Sections(
     onClearDone: () -> Unit,
 ) {
     // Only the finished rows can grow without end, so only they are laid out as they scroll
-    // into view. The open sections are one item each: a ticked row that moves to Done then
-    // never takes the scroll position with it.
+    // into view. A lazy column stays with the item at its top when items come and go, so
+    // everything above them is one item that is always there: the list opens at its top, and
+    // a task that is added, finished or brought back never moves what is in view.
     LazyColumn(Modifier.fillMaxSize()) {
-        if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
-            item("empty") {
-                DialText(
-                    text = state.emptyLine,
-                    style = DialType.Caption,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                )
-            }
-        }
-        if (state.noDay.isNotEmpty()) {
-            item("noDay") {
-                Column {
+        item("open") {
+            Column(Modifier.fillMaxWidth()) {
+                if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
+                    DialText(
+                        text = state.emptyLine,
+                        style = DialType.Caption,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                }
+                if (state.noDay.isNotEmpty()) {
                     SectionLabel("No day")
                     OpenPanel(state.noDay, finishing, onFinish, actions, onOpenTask)
                 }
-            }
-        }
-        if (state.scheduled.isNotEmpty()) {
-            item("scheduled") {
-                Column {
+                if (state.scheduled.isNotEmpty()) {
                     SectionLabel("Scheduled")
                     OpenPanel(state.scheduled, finishing, onFinish, actions, onOpenTask)
                 }
