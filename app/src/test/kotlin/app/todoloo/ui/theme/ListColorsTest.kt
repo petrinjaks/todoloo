@@ -17,7 +17,8 @@ class ListColorsTest {
     @Test
     fun `there is a different colour for every colour number`() {
         assertEquals(TaskList.COLOUR_COUNT, ListColors.All.toSet().size)
-        assertEquals(ListColors.All, (0 until TaskList.COLOUR_COUNT).map(ListColors::of))
+        assertEquals(ListColors.All, (0 until TaskList.COLOUR_COUNT).map { ListColors.of(it) })
+        assertEquals(TaskList.COLOUR_COUNT, ListColors.Names.toSet().size)
     }
 
     @Test
@@ -27,5 +28,12 @@ class ListColorsTest {
             assertTrue("$colour on the housing", contrast(colour, DialColors.Housing) >= 3f)
             assertTrue("$colour beside the signal yellow", contrast(colour, DialColors.Signal) >= 2.5f)
         }
+    }
+
+    @Test
+    fun `the grey for no list stands out on a panel, and is lighter than every list colour`() {
+        assertEquals(ListColors.None, ListColors.of(null))
+        assertTrue(contrast(ListColors.None, DialColors.Panel) >= 3f)
+        for (colour in ListColors.All) assertTrue("$colour", contrast(colour, ListColors.None) >= 1.3f)
     }
 }

@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import app.todoloo.domain.OpenDay
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
@@ -208,6 +209,14 @@ data class TaskWithStepsEntity(
         task = task.toDomain(),
         steps = steps.sortedWith(compareBy<StepEntity> { it.position }.thenBy { it.id }).map { it.toDomain() },
     )
+}
+
+/** A day (as its epoch day) and a list that has unfinished tasks on it. */
+data class OpenDayEntity(
+    @ColumnInfo(name = "day") val day: Long,
+    @ColumnInfo(name = "listId") val listId: Long?,
+) {
+    fun toDomain(): OpenDay = OpenDay(LocalDate.ofEpochDay(day), listId)
 }
 
 /** A list with its number of unfinished tasks. */

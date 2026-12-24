@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
 import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.Step
@@ -74,6 +75,11 @@ class RoomTaskRepository(
         map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override fun observeOpenCount(): Flow<Int> = tasks.observeOpenCount().distinctUntilChanged()
+
+    override fun observeOpenDays(): Flow<Set<OpenDay>> =
+        tasks.observeOpenDays().map { rows -> rows.mapTo(HashSet()) { it.toDomain() } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
     override fun observeTask(taskId: Long): Flow<TaskDetail?> =
         tasks.observeWithSteps(taskId).map { it?.toDomain() }.distinctUntilChanged()

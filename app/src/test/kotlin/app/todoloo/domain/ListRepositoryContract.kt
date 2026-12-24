@@ -55,6 +55,20 @@ abstract class ListRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `every list can change its colour, Home too, but only to a fixed one`() = runTest {
+        val work = lists.create("Work")
+        lists.setColour(TaskList.HOME_ID, 7)
+        assertUpdates(
+            lists.observeListsOnly(),
+            before = { all -> all.map { it.colour } == listOf(7, 1) },
+            after = { all -> all.map { it.colour } == listOf(7, 7) },
+        ) { lists.setColour(work, 7) }
+        assertRejected { lists.setColour(work, TaskList.COLOUR_COUNT) }
+        assertRejected { lists.setColour(work, -1) }
+        assertEquals(listOf("Home", "Work"), names())
+    }
+
+    @Test
     fun `deleting a list moves all its tasks to Home`() = runTest {
         val gone = lists.create("Gone")
         val keep = lists.create("Keep")

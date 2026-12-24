@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,10 +40,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
+import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.common.ConfirmSheet
 import app.todoloo.ui.components.Chip
 import app.todoloo.ui.components.ChipSurface
-import app.todoloo.ui.components.DialCalendar
+import app.todoloo.ui.components.ColourKeys
 import app.todoloo.ui.components.DialMotion
 import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialSheet
@@ -111,7 +113,7 @@ fun ListRoute(
 
 /** Which sheet is open over a list screen. */
 enum class ListOverlay {
-    /** Rename the list, or start deleting it. */
+    /** Change the list's name or colour, or start deleting it. */
     Edit,
 
     /** "Delete this list?" */
@@ -250,8 +252,9 @@ fun ListScreen(
         when (overlay) {
             ListOverlay.Edit -> EditListSheet(
                 name = state.name,
+                colour = state.colour ?: 0,
                 canDelete = state.canDelete,
-                onRename = { actions.rename(it); closeSheet() },
+                onSave = { name, colour -> actions.editList(name, colour); closeSheet() },
                 onDelete = { overlay = ListOverlay.ConfirmDelete },
                 onDismiss = ::closeSheet,
             )
@@ -276,7 +279,7 @@ fun ListScreen(
                 onDismiss = ::closeSheet,
             )
             ListOverlay.TaskDay -> DialSheet(onDismiss = ::closeSheet) {
-                DialCalendar(
+                TaskCalendar(
                     today = today,
                     selected = quickAdd.day,
                     onPick = { day ->
@@ -409,16 +412,20 @@ private fun DoneHeader(label: String, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Rename the list, or go on to delete it where that is possible. */
+/** Change the list's name and colour, or go on to delete it where that is possible. */
 @Composable
 private fun EditListSheet(
     name: String,
+    colour: Int,
     canDelete: Boolean,
-    onRename: (String) -> Unit,
+    onSave: (name: String, colour: Int) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by rememberSaveable(name) { mutableStateOf(name) }
+    // What the sheet opened with, then what was typed and chosen. Not reset when the list is
+    // read again, as it is after some time away from the app.
+    var text by rememberSaveable { mutableStateOf(name) }
+    var chosen by rememberSaveable { mutableIntStateOf(colour) }
     DialSheet(
         onDismiss = onDismiss,
         footer = {
@@ -426,7 +433,7 @@ private fun EditListSheet(
                 if (canDelete) Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
                 Row(horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap)) {
                     Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
-                    Chip("Save", selected = true, onClick = { onRename(text) }, surface = ChipSurface.Panel)
+                    Chip("Save", selected = true, onClick = { onSave(text, chosen) }, surface = ChipSurface.Panel)
                 }
             }
         },
@@ -436,9 +443,11 @@ private fun EditListSheet(
         InputPill(
             value = text,
             onValueChange = { text = it },
-            onDone = { onRename(text) },
+            onDone = { onSave(text, chosen) },
             placeholder = "List name",
             fill = DialColors.Housing,
         )
+        SheetLabel("Colour")
+        ColourKeys(chosen, onChoose = { chosen = it })
     }
 }

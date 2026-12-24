@@ -23,6 +23,8 @@ data class ListRowUi(
 data class ListUiState(
     /** The list's name, or "All": the screen's title. */
     val name: String,
+    /** The list's colour number; null on All. */
+    val colour: Int?,
     /** Home's name, which says where the tasks of a deleted list go. */
     val homeName: String,
     /** Whether there is an "Edit" key: on every list, but not on All. */
@@ -55,6 +57,7 @@ data class ListUiState(
 
         val Loading = ListUiState(
             name = "",
+            colour = null,
             homeName = "",
             canEdit = false,
             canDelete = false,
@@ -75,6 +78,7 @@ data class ListUiState(
             val list = lists.firstOrNull { it.id == listId } ?: return Loading.copy(loaded = true, missing = true)
             return sections(rows, today, doneExpanded, showList = false).copy(
                 name = list.name,
+                colour = list.colour,
                 homeName = lists.firstOrNull { it.isHome }?.name ?: TaskList.HOME_NAME,
                 canEdit = true,
                 canDelete = !list.isHome,

@@ -58,6 +58,13 @@ class InMemoryListRepository(private val store: InMemoryStore) : ListRepository 
         }
     }
 
+    override suspend fun setColour(listId: Long, colour: Int) {
+        require(colour in 0 until TaskList.COLOUR_COUNT) { "There is no list colour $colour" }
+        store.mutate { s ->
+            s.copy(lists = s.lists.map { if (it.id == listId) it.copy(colour = colour) else it }) to Unit
+        }
+    }
+
     override suspend fun delete(listId: Long) {
         require(listId != TaskList.HOME_ID) { "Home cannot be deleted" }
         store.mutate { s ->

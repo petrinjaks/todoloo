@@ -30,6 +30,7 @@ import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DayKey
 import app.todoloo.ui.components.DayKeyRow
+import app.todoloo.ui.components.DayMark
 import app.todoloo.ui.components.DialCalendar
 import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialPress
@@ -133,7 +134,17 @@ fun ComponentsPreview() {
             Caption("Calendar and time picker")
             DialPanel {
                 Column(Modifier.padding(14.dp)) {
-                    DialCalendar(today = day, selected = day.plusDays(5), onPick = {}, onCancel = {})
+                    DialCalendar(
+                        today = day,
+                        selected = day.plusDays(5),
+                        marks = mapOf(
+                            day to DayMark(listOf(0, 1, null), "open tasks in Home, Work and without a list"),
+                            day.plusDays(3) to DayMark(listOf(2), "open tasks in Admin"),
+                            day.plusDays(5) to DayMark(listOf(7, 6), "open tasks in Garden, Car"),
+                        ),
+                        onPick = {},
+                        onCancel = {},
+                    )
                 }
             }
             Box(Modifier.height(8.dp))

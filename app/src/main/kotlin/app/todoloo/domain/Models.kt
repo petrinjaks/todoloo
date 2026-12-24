@@ -119,6 +119,12 @@ data class TaskDetail(
     val steps: List<Step>,
 )
 
+/** One day that has unfinished tasks of one list, or without a list when [listId] is null. */
+data class OpenDay(
+    val day: LocalDate,
+    val listId: Long?,
+)
+
 /** A list with its count of unfinished tasks, for the Lists screen. */
 data class ListSummary(
     val list: TaskList,

@@ -42,6 +42,9 @@ interface TaskRepository {
     /** How many tasks are unfinished, with and without a list. */
     fun observeOpenCount(): Flow<Int>
 
+    /** The days that unfinished tasks are assigned to, each with every list that has one there. */
+    fun observeOpenDays(): Flow<Set<OpenDay>>
+
     /** The task with its steps in position order, or null once it no longer exists. */
     fun observeTask(taskId: Long): Flow<TaskDetail?>
 
@@ -115,6 +118,9 @@ interface ListRepository {
 
     /** Renames a list. The name is trimmed; blank throws. */
     suspend fun rename(listId: Long, name: String)
+
+    /** Changes a list's [TaskList.colour]. A number that is not one of the fixed colours throws. */
+    suspend fun setColour(listId: Long, colour: Int)
 
     /**
      * Deletes a list after moving all of its tasks, finished or not, to Home.

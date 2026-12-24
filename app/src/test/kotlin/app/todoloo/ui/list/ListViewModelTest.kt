@@ -152,22 +152,26 @@ class ListViewModelTest {
     }
 
     @Test
-    fun `renaming a list changes its name, and a blank name is ignored`() = test {
+    fun `editing a list changes its name and colour, and a blank name is ignored`() = test {
         val vm = listVm(SampleData.WORK)
-        vm.rename("  Office ")
+        assertEquals(1, vm.state.value.colour)
+        vm.editList("  Office ", colour = 4)
         assertEquals("Office", vm.state.value.name)
-        vm.rename("  ")
+        assertEquals(4, vm.state.value.colour)
+        vm.editList("  ", colour = 5)
         assertEquals("Office", vm.state.value.name)
+        assertEquals(5, vm.state.value.colour)
     }
 
     @Test
-    fun `Home can be renamed but not deleted`() = test {
+    fun `Home can be edited but not deleted`() = test {
         val vm = listVm(SampleData.HOME)
         assertTrue(vm.state.value.canEdit)
         assertFalse(vm.state.value.canDelete)
-        vm.rename("Family")
+        vm.editList("Family", colour = 3)
         vm.deleteList()
         assertEquals("Family", vm.state.value.name)
+        assertEquals(3, vm.state.value.colour)
         assertFalse(vm.state.value.missing)
         assertEquals("other lists say where their tasks would go", "Family", listVm(SampleData.WORK).state.value.homeName)
     }
@@ -185,11 +189,11 @@ class ListViewModelTest {
         assertNull(listNames["Find the bike pump"])
 
         assertFalse(state.canEdit || state.canDelete || state.canClearDone)
-        vm.rename("Everything")
+        vm.editList("Everything", colour = 3)
         vm.deleteList()
         vm.clearDone()
         assertEquals(state, vm.state.value)
-        assertEquals(3, container.store.state.value.lists.size)
+        assertEquals(listOf(0, 1, 2), container.store.state.value.lists.map { it.colour })
     }
 
     @Test
