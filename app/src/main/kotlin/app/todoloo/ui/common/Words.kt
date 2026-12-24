@@ -9,6 +9,10 @@ object Words {
     /** Under the reminder chips when the chosen day and time are already past. */
     const val REMINDER_PASSED = "That time has already passed, so no reminder will ring."
 
+    /** "Today", "Tomorrow", "Sat 26": the chip of one of [app.todoloo.domain.DayRules.quickDays]. */
+    fun quickDay(day: LocalDate, today: LocalDate): String =
+        if (day.isAfter(today.plusDays(1))) Formats.weekdayAndDay(day) else Formats.relativeDay(day, today)
+
     /** "today", "tomorrow", "Sun 20", "12 Dec": a day in the middle of a sentence. */
     fun dayInSentence(day: LocalDate, today: LocalDate): String {
         val label = Formats.relativeDay(day, today)

@@ -25,7 +25,7 @@ data class Task(
     /** Time of the reminder on [day], or null for no reminder. */
     val reminderTime: LocalTime? = null,
     val repeatRule: RepeatRule? = null,
-    /** When a daily repeat ends, or null when it goes on for good. Stored only; nothing acts on it yet. */
+    /** When a daily repeat ends, or null when it goes on for good. */
     val repeatLimit: RepeatLimit? = null,
     /**
      * The task's place in the order set by hand, lowest first, shared by every screen.
@@ -37,6 +37,14 @@ data class Task(
     val completedAt: Instant? = null,
 ) {
     val isDone: Boolean get() = completedAt != null
+
+    /** Which choice of the "Repeats" row this task has. */
+    val repeatKind: RepeatKind
+        get() = when {
+            repeatRule == null -> RepeatKind.NEVER
+            repeatLimit != null -> RepeatKind.DAILY_FOR_N_DAYS
+            else -> repeatRule.kind
+        }
 
     /**
      * This task with the invariants applied: the title trimmed, the reminder and repeat

@@ -101,7 +101,7 @@ class DayScreenKeyboardTest {
     @Config(qualifiers = "w360dp-h640dp-mdpi")
     fun `on a short phone the keys make room for the chips`() {
         assertNull(key("Home"))
-        for (label in listOf("Today", "Pick a time", "Home")) assertInReach(label)
+        for (label in listOf("Today", "Sat 26", "Pick a day", "No reminder", "Pick a time", "Home")) assertInReach(label)
     }
 
     @Test
@@ -132,7 +132,7 @@ class DayScreenKeyboardTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h500dp-mdpi")
+    @Config(qualifiers = "w360dp-h530dp-mdpi")
     fun `where the chips do not fit, they scroll`() {
         assertInReach("Today")
         assertFalse("the list chips should not fit", inReach("Home"))
@@ -174,8 +174,8 @@ class DayScreenKeyboardTest {
     }
 
     private companion object {
-        /** The keyboard's height in pixels, which are dp here. */
-        const val KEYBOARD = 300
+        /** The height of a keyboard with a row of suggestions, in pixels, which are dp here. */
+        const val KEYBOARD = 330
 
         /** Less than a whole chip is not in reach. */
         const val CHIP_HEIGHT = 24

@@ -317,6 +317,40 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `a daily repeat for a number of days makes no occurrence after its last day`() = runTest {
+        var id = add("Take the tablet", time = LocalTime.of(20, 0))
+        val limit = RepeatLimit(today, days = 3)
+        tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = limit))
+        for (offset in 1L..2L) {
+            id = tasks.complete(id)!!.nextTaskId!!
+            assertEquals(today.plusDays(offset), tasks.getTask(id)!!.day)
+            clock.advanceSeconds(24 * 60 * 60)
+        }
+        scheduler.synced.clear()
+        val last = tasks.complete(id)!!
+        assertNull(last.nextTaskId)
+        assertEquals(listOf(id), scheduler.synced.map { it.id })
+
+        tasks.undoComplete(last)
+        assertEquals(limit, tasks.getTask(id)!!.repeatLimit)
+        assertNull("finishing the last one again still ends it", tasks.complete(id)!!.nextTaskId)
+    }
+
+    @Test
+    fun `missed days count, and an unfinished last occurrence carries over`() = runTest {
+        val id = add("Water the seedlings")
+        tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(today, days = 3)))
+        clock.advanceSeconds(24 * 60 * 60) // One day late: only the third day is left.
+        val last = tasks.complete(id)!!.nextTaskId!!
+        assertEquals(today.plusDays(2), tasks.getTask(last)!!.day)
+
+        val later = today.plusDays(9)
+        assertEquals(listOf("Water the seedlings"), openTitles(later, later))
+        clock.advanceSeconds(8 * 24 * 60 * 60)
+        assertNull(tasks.complete(last)!!.nextTaskId)
+    }
+
+    @Test
     fun `a task without a day or rule never creates an occurrence`() = runTest {
         assertNull(tasks.complete(add("No day", day = null))!!.nextTaskId)
         assertNull(tasks.complete(add("No rule"))!!.nextTaskId)

@@ -37,7 +37,8 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
   chips. A new task goes to the list being shown (Home on All) unless another is picked.
 - **Finish:** tap the circle. Undo shows for a few seconds.
-- **Edit:** tap a task for its day, reminder, repeat, list, steps and notes.
+- **Edit:** tap a task for its day, reminder, repeat, list, steps and notes. A daily
+  repeat can end after a chosen number of days, missed days included.
 - **Postpone:** swipe a task left to move it to tomorrow.
 - **Lists:** Today opens on Home. The round keys at the top switch to another list or to
   All, and a small number on a key counts the open tasks it has that day. A task can also

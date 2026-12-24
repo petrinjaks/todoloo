@@ -296,6 +296,7 @@ private object NoDetailActions : TaskDetailActions {
     override fun pickTime(time: LocalTime) = Unit
     override fun chooseRepeat(kind: RepeatKind) = Unit
     override fun setEveryDays(days: Int) = Unit
+    override fun setRepeatDays(days: Int) = Unit
     override fun chooseList(listId: Long?) = Unit
     override fun setNotes(notes: String) = Unit
     override fun toggleStep(stepId: Long) = Unit

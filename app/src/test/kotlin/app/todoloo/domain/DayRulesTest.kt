@@ -8,6 +8,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 class DayRulesTest {
 
@@ -21,6 +22,19 @@ class DayRulesTest {
         createdAt: Instant = t0.plusSeconds(id),
         completedAt: Instant? = null,
     ) = Task(id = id, title = "Task $id", day = day, reminderTime = time, createdAt = createdAt, completedAt = completedAt)
+
+    @Test
+    fun `quick days are the next three days, Saturday and Monday, each once and in order`() {
+        fun offered(today: String): List<Int> =
+            LocalDate.parse(today).let { day -> DayRules.quickDays(day).map { ChronoUnit.DAYS.between(day, it).toInt() } }
+        assertEquals("Monday: the next one is a week away", listOf(0, 1, 2, 3, 5, 7), offered("2026-12-21"))
+        assertEquals("Tuesday", listOf(0, 1, 2, 3, 4, 6), offered("2026-12-22"))
+        assertEquals("Wednesday", listOf(0, 1, 2, 3, 5), offered("2026-12-23"))
+        assertEquals("Thursday", listOf(0, 1, 2, 3, 4), offered("2026-12-24"))
+        assertEquals("Friday", listOf(0, 1, 2, 3), offered("2026-12-25"))
+        assertEquals("Saturday: the next one is a week away", listOf(0, 1, 2, 3, 7), offered("2026-12-26"))
+        assertEquals("Sunday", listOf(0, 1, 2, 3, 6), offered("2026-12-27"))
+    }
 
     @Test
     fun `today shows tasks for today and for earlier days`() {

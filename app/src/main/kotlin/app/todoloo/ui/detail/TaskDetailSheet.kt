@@ -9,11 +9,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,6 +57,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.RepeatLimit
+import app.todoloo.domain.RepeatRule
 import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.common.ConfirmContent
 import app.todoloo.ui.components.CheckSize
@@ -68,6 +72,7 @@ import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.GlyphKey
 import app.todoloo.ui.components.KeyGlyph
 import app.todoloo.ui.components.SheetLabel
+import app.todoloo.ui.components.onHold
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import app.todoloo.ui.theme.DialColors
@@ -235,7 +240,10 @@ private fun Fields(
         }
     }
     state.everyDays?.let { n ->
-        EveryDaysStepper(n, state.everyDaysLabel.orEmpty(), actions::setEveryDays)
+        DaysStepper(n, RepeatRule.MIN_INTERVAL..RepeatRule.MAX_INTERVAL, TaskDetailUiState::everyDaysLabel, actions::setEveryDays)
+    }
+    state.repeatLimit?.let { limit ->
+        DaysStepper(limit.days, RepeatLimit.CHOICES, { state.limitLabel(limit, it) }, actions::setRepeatDays)
     }
 
     SheetLabel("List")
@@ -296,16 +304,39 @@ private fun TitleField(taskId: Long, title: String, onChange: (String) -> Unit) 
     )
 }
 
-/** − "Every 3 days" + : the N of "Every N days". */
+/**
+ * − + "Every 3 days": a number of days within [range], said by [label]. A tap changes it by
+ * one. Holding a key runs through the numbers, and [onChange] gets the one it is let go on.
+ * The words come last, so the keys stay under the finger as the words change length.
+ */
 @Composable
-private fun EveryDaysStepper(n: Int, label: String, onChange: (Int) -> Unit) {
+private fun DaysStepper(n: Int, range: IntRange, label: (Int) -> String, onChange: (Int) -> Unit) {
+    // The number a held key has reached, shown until the stored one has caught up.
+    var held by remember(n) { mutableStateOf<Int?>(null) }
+    fun shown() = held ?: n
+    fun step(by: Int) = (shown() + by).coerceIn(range)
+
+    @Composable
+    fun StepKey(glyph: KeyGlyph, description: String, by: Int) = GlyphKey(
+        glyph,
+        description,
+        onClick = { onChange(step(by)) },
+        modifier = Modifier.onHold(
+            onRepeat = { held = step(by) },
+            onEnd = { onChange(shown()) },
+        ),
+        fill = DialColors.Housing,
+        size = 32.dp,
+    )
+
     Row(
         modifier = Modifier.padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlyphKey(KeyGlyph.Minus, "Fewer days", onClick = { onChange(n - 1) }, fill = DialColors.Housing, size = 32.dp)
-        DialText(label, DialType.Chip, modifier = Modifier.padding(horizontal = 14.dp))
-        GlyphKey(KeyGlyph.Plus, "More days", onClick = { onChange(n + 1) }, fill = DialColors.Housing, size = 32.dp)
+        StepKey(KeyGlyph.Minus, "Fewer days", by = -1)
+        Spacer(Modifier.width(8.dp))
+        StepKey(KeyGlyph.Plus, "More days", by = 1)
+        DialText(label(shown()), DialType.Chip, modifier = Modifier.padding(start = 14.dp))
     }
 }
 

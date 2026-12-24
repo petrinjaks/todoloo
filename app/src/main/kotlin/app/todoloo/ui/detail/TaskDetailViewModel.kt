@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.RepeatKind
+import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
 import app.todoloo.domain.Task
@@ -45,6 +46,9 @@ interface TaskDetailActions {
 
     /** The N of "Every N days". */
     fun setEveryDays(days: Int)
+
+    /** The N of "Daily for N days". */
+    fun setRepeatDays(days: Int)
 
     /** Moves the task to a list, or to none with null. */
     fun chooseList(listId: Long?)
@@ -175,9 +179,17 @@ class TaskDetailViewModel(
         }
     }
 
-    // The repeat rule keeps its anchor: moving one occurrence does not change the rule.
-    override fun pickDay(day: LocalDate) =
-        editThen({ it.copy(day = day) }) { _, saved -> answerPick(saved, announce = false) }
+    /**
+     * The repeat rule keeps its anchor: moving one occurrence does not change the rule. A
+     * limited repeat keeps its last day too, once it has begun; moving its first occurrence
+     * before that moves the whole run, so "7 days" chosen before the day still means 7.
+     */
+    override fun pickDay(day: LocalDate) = editThen({ task ->
+        val today = todayFlow.value
+        val limit = task.repeatLimit
+        val notBegun = limit != null && !limit.firstDay.isBefore(today) && task.day?.isAfter(limit.firstDay) == false
+        task.copy(day = day, repeatLimit = if (notBegun) limit.copy(firstDay = maxOf(day, today)) else limit)
+    }) { _, saved -> answerPick(saved, announce = false) }
 
     override fun chooseTime(option: TimeOption) {
         when (option) {
@@ -206,11 +218,18 @@ class TaskDetailViewModel(
     }) { _, saved -> answerPick(saved, announce = true) }
 
     override fun chooseRepeat(kind: RepeatKind) = edit { task ->
-        if (task.repeatRule?.kind == kind || (kind == RepeatKind.NEVER && task.repeatRule == null)) {
+        if (task.repeatKind == kind) {
             task
         } else {
-            val day = task.day ?: todayFlow.value
-            task.copy(day = day, repeatRule = RepeatRule.of(kind, day, DEFAULT_EVERY_DAYS))
+            val today = todayFlow.value
+            val day = task.day ?: today
+            task.copy(
+                day = day,
+                repeatRule = RepeatRule.of(kind, day, DEFAULT_EVERY_DAYS),
+                // A carried-over task counts from today, or the run could be over at once.
+                repeatLimit = RepeatLimit(maxOf(day, today), RepeatLimit.DEFAULT_DAYS)
+                    .takeIf { kind == RepeatKind.DAILY_FOR_N_DAYS },
+            )
         }
     }
 
@@ -220,6 +239,10 @@ class TaskDetailViewModel(
         } else {
             task
         }
+    }
+
+    override fun setRepeatDays(days: Int) = edit { task ->
+        task.copy(repeatLimit = task.repeatLimit?.copy(days = days.coerceIn(RepeatLimit.CHOICES)))
     }
 
     override fun chooseList(listId: Long?) = edit { it.copy(listId = listId) }

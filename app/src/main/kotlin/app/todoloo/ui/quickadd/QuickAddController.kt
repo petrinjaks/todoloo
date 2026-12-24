@@ -75,8 +75,8 @@ data class QuickAddUiState(
 
     companion object {
         /**
-         * The chip rows for [draft]. Day: Today, Tomorrow, the day after by name
-         * ("Mon 21"), then "No day" when [allowNoDay], then "Pick a day". Reminder: No
+         * The chip rows for [draft]. Day: the [DayRules.quickDays] ("Today",
+         * "Tomorrow", "Mon 21"), then "No day" when [allowNoDay], then "Pick a day". Reminder: No
          * reminder, the three [presets], then "Pick a time". A day or time chosen with a
          * picker that is not one of the fixed chips is shown on the picker's chip, selected.
          * List: every one of [lists], then "No list".
@@ -90,12 +90,11 @@ data class QuickAddUiState(
             allowNoDay: Boolean,
             reminderPassed: Boolean = false,
         ): QuickAddUiState {
-            val fixedDays = listOf(today, today.plusDays(1), today.plusDays(2))
-            val fixedLabels = listOf("Today", "Tomorrow", Formats.weekdayAndDay(today.plusDays(2)))
+            val quickDays = DayRules.quickDays(today)
             val dayChips = buildList<QuickAddChip<DayOption>> {
-                fixedDays.forEachIndexed { i, d -> add(QuickAddChip(fixedLabels[i], draft.day == d, DayOption.On(d))) }
+                quickDays.forEach { add(QuickAddChip(Words.quickDay(it, today), draft.day == it, DayOption.On(it))) }
                 if (allowNoDay) add(QuickAddChip("No day", draft.day == null, DayOption.NoDay))
-                val custom = draft.day?.takeIf { it !in fixedDays }
+                val custom = draft.day?.takeIf { it !in quickDays }
                 add(
                     QuickAddChip(
                         label = custom?.let { Formats.relativeDay(it, today) } ?: "Pick a day",
