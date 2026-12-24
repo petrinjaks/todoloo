@@ -191,7 +191,7 @@ private fun DetailPreview(
 @Composable
 fun DetailSheetPreview() = DetailPreview()
 
-/** The same sheet scrolled to its end: steps, notes, "Delete task" and "Done". */
+/** The same sheet scrolled to its end: the steps and the notes. */
 @Preview(name = "Detail, scrolled", widthDp = 360, heightDp = 720)
 @Composable
 fun DetailScrolledPreview() = DetailPreview(scrolled = true)
@@ -290,6 +290,7 @@ private object NoDetailActions : TaskDetailActions {
     override fun toggleStep(stepId: Long) = Unit
     override fun renameStep(stepId: Long, title: String) = Unit
     override fun deleteStep(stepId: Long) = Unit
+    override var newStep: String = ""
     override fun addStep(title: String): Boolean = false
     override fun deleteTask() = Unit
     override fun suggestedTime(): LocalTime = LocalTime.of(15, 0)

@@ -301,6 +301,42 @@ class TaskDetailViewModelTest {
     }
 
     @Test
+    fun `closing the sheet adds a step that was typed but not added, once`() = test {
+        val vm = vm()
+        val before = vm.state.value.steps.map { it.title }
+        vm.newStep = "Collect it"
+        assertEquals(before, vm.state.value.steps.map { it.title })
+
+        vm.sheetClosed()
+        vm.sheetClosed()
+
+        assertEquals(before + "Collect it", vm.state.value.steps.map { it.title })
+    }
+
+    @Test
+    fun `a step that was added or left blank is not added again when the sheet closes`() = test {
+        val vm = vm()
+        val before = vm.state.value.steps.size
+        vm.newStep = "Collect it"
+        assertTrue(vm.addStep("Collect it"))
+        vm.sheetClosed()
+        vm.newStep = "  "
+        vm.sheetClosed()
+        assertEquals(before + 1, vm.state.value.steps.size)
+    }
+
+    @Test
+    fun `a step still being typed goes with a deleted task`() = test {
+        val vm = vm()
+        vm.newStep = "Collect it"
+        vm.deleteTask()
+        vm.sheetClosed()
+        assertTrue(vm.addStep("Too late"))
+        assertTrue(vm.state.value.missing)
+        assertFalse(container.store.state.value.steps.any { it.taskId == SampleData.RENEW_PASSPORT })
+    }
+
+    @Test
     fun `notes are saved as typed`() = test {
         val vm = vm()
         vm.setNotes("Old passport expires in March.\nPhotos at the chemist.")

@@ -1,7 +1,6 @@
 package app.todoloo.ui.detail
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
@@ -88,7 +89,7 @@ fun TaskDetailRoute(
     val container = LocalAppContainer.current
     val viewModel: TaskDetailViewModel = viewModel(key = "task-$taskId") { TaskDetailViewModel(container, taskId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestReminderChosen by rememberUpdatedState(onReminderChosen)
 
     LaunchedEffect(state.missing) {
@@ -98,8 +99,9 @@ fun TaskDetailRoute(
     LaunchedEffect(viewModel) {
         viewModel.reminderSet.collect { latestReminderChosen(it) }
     }
+    // A destroyed activity (a rotation, or one the system will restore) brings the sheet back.
     DisposableEffect(viewModel) {
-        onDispose { if (activity?.isChangingConfigurations != true) viewModel.sheetClosed() }
+        onDispose { if (lifecycle.currentState != Lifecycle.State.DESTROYED) viewModel.sheetClosed() }
     }
     if (state.loaded && !state.missing) {
         TaskDetailSheet(state, viewModel, onClose)
@@ -111,8 +113,9 @@ enum class DetailMode { Fields, PickDay, PickTime, ConfirmDelete }
 
 /**
  * The detail sheet: the title, editable in place;
- * Day, Reminder, Repeats and List as chip rows; the steps; the notes; "Delete task" and
- * "Done". Every change is saved as it is made; "Done", back and a tap outside close it.
+ * Day, Reminder, Repeats and List as chip rows; the steps; the notes; and, fixed under
+ * them, "Delete task" and "Done". Every change is saved as it is made; "Done", back and
+ * a tap outside close it.
  * The calendar, the time picker and the delete question replace the fields inside the
  * same sheet, and back returns from them to the fields.
  */
@@ -127,7 +130,25 @@ fun TaskDetailSheet(
     var mode by rememberSaveable(state.taskId) { mutableStateOf(initialMode) }
     val focusManager = LocalFocusManager.current
 
-    DialSheet(onDismiss = onClose, scrollState = scrollState) {
+    // Under the scrolling fields, so the keyboard never covers "Delete task" and "Done".
+    val fieldsFooter: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Chip(
+                "Delete task",
+                selected = false,
+                onClick = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
+                surface = ChipSurface.Panel,
+            )
+            Chip("Done", selected = true, onClick = onClose, surface = ChipSurface.Panel)
+        }
+    }
+
+    DialSheet(
+        onDismiss = onClose,
+        // A picker scrolls on its own, so the fields are where they were when it closes.
+        scrollState = if (mode == DetailMode.Fields) scrollState else key(mode) { rememberScrollState() },
+        footer = fieldsFooter.takeIf { mode == DetailMode.Fields },
+    ) {
         BackHandler(enabled = mode != DetailMode.Fields) { mode = DetailMode.Fields }
         when (mode) {
             DetailMode.Fields -> Fields(
@@ -135,8 +156,6 @@ fun TaskDetailSheet(
                 actions = actions,
                 onPickDay = { focusManager.clearFocus(); mode = DetailMode.PickDay },
                 onPickTime = { focusManager.clearFocus(); mode = DetailMode.PickTime },
-                onDelete = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
-                onDone = onClose,
             )
             DetailMode.PickDay -> DialCalendar(
                 today = state.today,
@@ -175,8 +194,6 @@ private fun Fields(
     actions: TaskDetailActions,
     onPickDay: () -> Unit,
     onPickTime: () -> Unit,
-    onDelete: () -> Unit,
-    onDone: () -> Unit,
 ) {
     TitleField(state.taskId, state.title, actions::setTitle)
 
@@ -239,18 +256,10 @@ private fun Fields(
             )
         }
     }
-    AddStepField(state.taskId, state.steps.size, actions::addStep)
+    AddStepField(state.taskId, state.steps.size, actions)
 
     SheetLabel("Notes")
     NotesField(state.taskId, state.notes, actions::setNotes)
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Chip("Delete task", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
-        Chip("Done", selected = true, onClick = onDone, surface = ChipSurface.Panel)
-    }
 }
 
 /**
@@ -350,10 +359,14 @@ private fun EditableStep(
 /**
  * "Add a step": the keyboard's action key adds it and stays open for the next one. Each
  * new step pushes the field down, so it is scrolled back into view while it has focus.
+ * What is typed is kept in [TaskDetailActions.newStep] until it is added.
  */
 @Composable
-private fun AddStepField(taskId: Long, stepCount: Int, onAdd: (String) -> Boolean) {
-    val field = key(taskId) { rememberTextFieldState() }
+private fun AddStepField(taskId: Long, stepCount: Int, actions: TaskDetailActions) {
+    val field = key(taskId) { rememberTextFieldState(actions.newStep) }
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.collect { actions.newStep = it }
+    }
     val inView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(stepCount) {
@@ -371,7 +384,7 @@ private fun AddStepField(taskId: Long, stepCount: Int, onAdd: (String) -> Boolea
             style = DialType.Step,
             placeholder = "Add a step",
             description = "Add a step",
-            onDone = { if (onAdd(field.text.toString())) field.clearText() },
+            onDone = { if (actions.addStep(field.text.toString())) field.clearText() },
             modifier = Modifier.padding(start = 2.dp).onFocusChanged { focused = it.isFocused },
         )
     }

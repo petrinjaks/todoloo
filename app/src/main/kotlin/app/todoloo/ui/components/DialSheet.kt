@@ -11,6 +11,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,11 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
@@ -52,13 +55,16 @@ import app.todoloo.ui.theme.DialType
  *
  * The sheet keeps the Dial shape: inset from the screen edges, 16 dp
  * top corners and 12 dp bottom corners, no shadow. Tall content scrolls inside it, by
- * [scrollState] (a preview can pass one that starts scrolled).
+ * [scrollState] (a preview can pass one that starts scrolled). [footer], such as the row
+ * with "Done", stays under the scrolling content, so it is in view above the keyboard;
+ * only when that would leave no room to type does it scroll with the content.
  */
 @Composable
 fun DialSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -100,20 +106,40 @@ fun DialSheet(
                 bottomStart = DialDimens.PanelRadius,
                 bottomEnd = DialDimens.PanelRadius,
             )
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .padding(DialDimens.ScreenPadding)
                     .fillMaxWidth()
                     .clip(shape)
                     .background(DialColors.Panel, shape)
                     // Taps on the sheet itself must not reach the backdrop.
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .verticalScroll(scrollState)
-                    .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp),
-                content = content,
-            )
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                // The footer and one line of the content, which both grow with the text size.
+                val roomForFooter = maxHeight >= 60.dp + with(LocalDensity.current) { 40.sp.toDp() }
+                Column {
+                    Column(
+                        // Takes what the footer leaves, and no more than the content needs.
+                        Modifier.weight(1f, fill = false).verticalScroll(scrollState),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(
+                                start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (footer == null) 16.dp else 0.dp,
+                            ),
+                            content = content,
+                        )
+                        if (footer != null && !roomForFooter) SheetFooter(footer)
+                    }
+                    if (footer != null && roomForFooter) SheetFooter(footer)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SheetFooter(content: @Composable () -> Unit) {
+    Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)) { content() }
 }
 
 /** The title at the top of a sheet, such as the task's title. */

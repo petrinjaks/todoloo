@@ -53,6 +53,9 @@ interface TaskDetailActions {
     fun renameStep(stepId: Long, title: String)
     fun deleteStep(stepId: Long)
 
+    /** The text of a step that is being typed and is not added yet. Closing the sheet adds it. */
+    var newStep: String
+
     /** Appends a step; false when the title is blank. */
     fun addStep(title: String): Boolean
 
@@ -139,8 +142,14 @@ class TaskDetailViewModel(
         if (announce && time != null && !passed) _reminderSet.trySend(time)
     }
 
-    /** The sheet was closed: the answer to the last pick goes with it. */
+    override var newStep: String = ""
+
+    /**
+     * The sheet was closed, by its owner or by a notification: a step still being typed is
+     * added, and the answer to the last pick goes.
+     */
     fun sheetClosed() {
+        addStep(newStep)
         pickPassed.value = false
     }
 
@@ -232,11 +241,13 @@ class TaskDetailViewModel(
 
     override fun addStep(title: String): Boolean {
         if (title.isBlank()) return false
-        stepEdit { tasks.addStep(taskId, title) }
+        newStep = ""
+        stepEdit { if (tasks.getTask(taskId) != null) tasks.addStep(taskId, title) }
         return true
     }
 
     override fun deleteTask() {
+        newStep = ""
         viewModelScope.launch { writes.withLock { tasks.delete(taskId) } }
     }
 
