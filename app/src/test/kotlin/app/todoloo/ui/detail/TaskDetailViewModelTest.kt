@@ -276,6 +276,8 @@ class TaskDetailViewModelTest {
         vm.chooseList(TaskList.INBOX_ID)
         assertEquals(TaskList.INBOX_ID, task(SampleData.RENEW_PASSPORT).listId)
         assertEquals("Inbox", vm.state.value.listChips.single { it.selected }.label)
+        container.lists.rename(TaskList.INBOX_ID, "Someday")
+        assertEquals("Someday", vm.state.value.listChips.single { it.selected }.label)
     }
 
     @Test

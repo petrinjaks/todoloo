@@ -24,7 +24,7 @@ data class ListUiState(
     val listId: Long,
     /** The list's name, the screen's title. */
     val name: String,
-    /** The Inbox cannot be renamed or deleted, so it has no "Edit" key. */
+    /** The Inbox cannot be deleted, so its "Edit" sheet does not offer it. */
     val isInbox: Boolean,
     /** "4 open"; empty when nothing is open. */
     val openCount: String,
@@ -40,6 +40,8 @@ data class ListUiState(
     val doneExpanded: Boolean,
     /** The one quiet line when nothing in the list is open. */
     val emptyLine: String,
+    /** Where the tasks go when this list is deleted, naming the Inbox as it is called now. */
+    val deleteMessage: String,
     /** False until the repository has answered, so an empty list is never flashed. */
     val loaded: Boolean,
     /** True once the list no longer exists (deleted here, or replaced by a backup). */
@@ -59,12 +61,15 @@ data class ListUiState(
             doneLabel = "",
             doneExpanded = false,
             emptyLine = "",
+            deleteMessage = "",
             loaded = false,
             missing = false,
         )
 
-        fun build(list: TaskList?, rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean, listId: Long): ListUiState {
-            if (list == null) return loading(listId).copy(loaded = true, missing = true)
+        /** The state of the list with [listId], which is missing when it is not among [lists]. */
+        fun build(lists: List<TaskList>, rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean, listId: Long): ListUiState {
+            val list = lists.firstOrNull { it.id == listId } ?: return loading(listId).copy(loaded = true, missing = true)
+            val inboxName = lists.firstOrNull { it.isInbox }?.name ?: TaskList.INBOX_NAME
             val sections = ListSections.of(rows)
             val open = sections.noDay.size + sections.scheduled.size
             return ListUiState(
@@ -78,6 +83,7 @@ data class ListUiState(
                 doneLabel = "Done · ${sections.done.size}",
                 doneExpanded = doneExpanded,
                 emptyLine = if (sections.done.isEmpty()) "Nothing in this list yet." else "Nothing open in this list.",
+                deleteMessage = "Its tasks move to “$inboxName”.",
                 loaded = true,
                 missing = false,
             )

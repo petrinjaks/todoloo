@@ -32,7 +32,6 @@ class RoomListRepository(private val db: TodolooDatabase) : ListRepository {
     override suspend fun rename(listId: Long, name: String) {
         val clean = name.trim()
         require(clean.isNotEmpty()) { "A list needs a name" }
-        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be renamed" }
         lists.rename(listId, clean)
     }
 

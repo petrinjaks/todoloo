@@ -109,7 +109,7 @@ fun ListRoute(
 
 /** Which sheet is open over a list screen. */
 enum class ListOverlay {
-    /** Rename the list, or start deleting it. */
+    /** Rename the list, or start deleting it (not the Inbox). */
     Edit,
 
     /** "Delete this list?" */
@@ -187,7 +187,7 @@ fun ListScreen(
                 if (state.openCount.isNotEmpty()) {
                     DialText(state.openCount, DialType.Caption)
                 }
-                if (!state.isInbox && state.loaded) {
+                if (state.loaded) {
                     Spacer(Modifier.width(8.dp))
                     TextKey("Edit", onClick = { openSheet(ListOverlay.Edit) })
                 }
@@ -248,12 +248,12 @@ fun ListScreen(
             ListOverlay.Edit -> EditListSheet(
                 name = state.name,
                 onRename = { actions.rename(it); closeSheet() },
-                onDelete = { overlay = ListOverlay.ConfirmDelete },
+                onDelete = { overlay = ListOverlay.ConfirmDelete }.takeUnless { state.isInbox },
                 onDismiss = ::closeSheet,
             )
             ListOverlay.ConfirmDelete -> ConfirmSheet(
                 title = "Delete “${state.name}”?",
-                message = "Its tasks move to the Inbox.",
+                message = state.deleteMessage,
                 confirmLabel = "Delete list",
                 onConfirm = {
                     overlay = null
@@ -400,12 +400,12 @@ private fun DoneHeader(label: String, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Rename the list, or go on to delete it. */
+/** Rename the list, or go on to delete it; a null [onDelete] leaves "Delete list" out. */
 @Composable
 private fun EditListSheet(
     name: String,
     onRename: (String) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     var text by rememberSaveable(name) { mutableStateOf(name) }
@@ -419,11 +419,11 @@ private fun EditListSheet(
             placeholder = "List name",
             fill = DialColors.Housing,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+            if (onDelete != null) {
+                Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
+            }
+            Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap)) {
                 Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
                 Chip("Save", selected = true, onClick = { onRename(text) }, surface = ChipSurface.Panel)

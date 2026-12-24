@@ -50,7 +50,6 @@ class InMemoryListRepository(private val store: InMemoryStore) : ListRepository 
     override suspend fun rename(listId: Long, name: String) {
         val clean = name.trim()
         require(clean.isNotEmpty()) { "A list needs a name" }
-        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be renamed" }
         store.mutate { s ->
             s.copy(lists = s.lists.map { if (it.id == listId) it.copy(name = clean) else it }) to Unit
         }

@@ -161,13 +161,25 @@ class ListViewModelTest {
     }
 
     @Test
-    fun `the Inbox cannot be renamed or deleted`() = test {
+    fun `the Inbox can be renamed but not deleted`() = test {
         val vm = listVm(TaskList.INBOX_ID)
-        assertTrue(vm.state.value.isInbox)
-        vm.rename("Other")
+        vm.rename("  Someday ")
+        assertEquals("Someday", vm.state.value.name)
+        vm.rename("  ")
+        assertEquals("Someday", vm.state.value.name)
+        assertEquals(listOf("Someday", "Work", "Home", "Admin"), ListsViewModel(container).state.value.rows.map { it.name })
+
         vm.deleteList()
-        assertEquals("Inbox", vm.state.value.name)
         assertFalse(vm.state.value.missing)
+        assertTrue("so the Edit sheet leaves out Delete list", vm.state.value.isInbox)
+    }
+
+    @Test
+    fun `deleting another list names the Inbox as it is called now`() = test {
+        val vm = listVm(SampleData.WORK)
+        assertEquals("Its tasks move to “Inbox”.", vm.state.value.deleteMessage)
+        container.lists.rename(TaskList.INBOX_ID, "Someday")
+        assertEquals("Its tasks move to “Someday”.", vm.state.value.deleteMessage)
     }
 
     @Test

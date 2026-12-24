@@ -133,6 +133,24 @@ class JsonBackupServiceTest {
     }
 
     @Test
+    fun `a renamed Inbox comes back from a backup, and an older backup brings back its own name`() = runBlocking {
+        val source = newModule()
+        source.lists.rename(TaskList.INBOX_ID, "Someday")
+        source.lists.create("Work")
+        source.tasks.add(NewTask("Loose"))
+        val text = source.exportText()
+
+        val target = newModule()
+        target.importText(text)
+        assertEquals(source.snapshot(), target.snapshot())
+        assertEquals(TaskList(TaskList.INBOX_ID, "Someday", position = 0, isInbox = true), target.lists.getLists().first())
+
+        // As written before the Inbox could be renamed.
+        target.importText(file())
+        assertEquals(listOf(TaskList(TaskList.INBOX_ID, "Inbox", position = 0, isInbox = true)), target.lists.getLists())
+    }
+
+    @Test
     fun `the file is readable JSON with a marker, a schema version and plain values`() = runBlocking {
         val source = newModule()
         val id = source.tasks.add(NewTask("Dentist", day = today, reminderTime = LocalTime.of(14, 55)))

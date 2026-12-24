@@ -85,8 +85,7 @@ private fun ListPreview(
     val state = remember {
         runBlocking {
             prepare(container)
-            val list = container.lists.getLists().firstOrNull { it.id == listId }
-            ListUiState.build(list, container.tasks.observeList(listId).first(), reference, doneExpanded, listId)
+            ListUiState.build(container.lists.getLists(), container.tasks.observeList(listId).first(), reference, doneExpanded, listId)
         }
     }
     val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
@@ -143,10 +142,15 @@ fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
 @Composable
 fun ListDeletePreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.ConfirmDelete)
 
-/** The Inbox: no "Edit" key, since it cannot be renamed or deleted. */
+/** The Inbox. */
 @Preview(name = "Inbox", widthDp = 360, heightDp = 720)
 @Composable
 fun InboxPreview() = ListPreview(TaskList.INBOX_ID)
+
+/** "Edit" on the Inbox: rename it; there is no "Delete list". */
+@Preview(name = "Inbox, edit", widthDp = 360, heightDp = 720)
+@Composable
+fun InboxEditPreview() = ListPreview(TaskList.INBOX_ID, overlay = ListOverlay.Edit)
 
 @Composable
 private fun DetailPreview(

@@ -35,13 +35,33 @@ abstract class ListRepositoryContract : RepositoryContract() {
     }
 
     @Test
-    fun `a list can be renamed but the Inbox cannot`() = runTest {
+    fun `a list can be renamed, but not to a blank name`() = runTest {
         val id = lists.create("Wrok")
         lists.rename(id, " Work ")
         assertEquals(listOf("Inbox", "Work"), names())
         assertRejected { lists.rename(id, " ") }
-        assertRejected { lists.rename(TaskList.INBOX_ID, "Elsewhere") }
         assertEquals(listOf("Inbox", "Work"), names())
+    }
+
+    @Test
+    fun `a renamed Inbox keeps its id, its place and its role`() = runTest {
+        val work = lists.create("Work")
+        val before = lists.getLists().first()
+        lists.rename(TaskList.INBOX_ID, "  Zero ")
+        assertRejected { lists.rename(TaskList.INBOX_ID, "  ") }
+
+        assertEquals(before.copy(name = "Zero"), lists.getLists().first())
+        assertEquals(listOf("Zero", "Work"), names())
+        assertEquals(listOf("Zero", "Work"), lists.observeLists().now().map { it.list.name })
+
+        val loose = tasks.add(NewTask("Loose"))
+        val orphan = tasks.add(NewTask("Orphan", listId = 999))
+        val moved = tasks.add(NewTask("Moved", listId = work))
+        assertRejected { lists.delete(TaskList.INBOX_ID) }
+        lists.delete(work)
+        val rows = tasks.observeList(TaskList.INBOX_ID).now()
+        assertEquals(setOf(loose, orphan, moved), rows.map { it.task.id }.toSet())
+        assertTrue(rows.all { it.listName == "Zero" && it.listIsInbox })
     }
 
     @Test

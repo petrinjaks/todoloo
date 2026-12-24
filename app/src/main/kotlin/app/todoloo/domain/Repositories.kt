@@ -103,7 +103,7 @@ interface ListRepository {
     /** Creates a list at the end and returns its id. The name is trimmed; blank throws. */
     suspend fun create(name: String): Long
 
-    /** Renames a list. The name is trimmed; blank throws. The Inbox cannot be renamed. */
+    /** Renames a list, the Inbox included. The name is trimmed; blank throws. */
     suspend fun rename(listId: Long, name: String)
 
     /**

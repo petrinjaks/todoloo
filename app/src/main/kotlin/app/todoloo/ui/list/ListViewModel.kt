@@ -92,13 +92,13 @@ class ListViewModel(
     private val todayFlow = container.today.today
     private val doneExpanded = MutableStateFlow(false)
 
-    private val list = container.lists.observeLists()
-        .map { all -> all.firstOrNull { it.list.id == listId }?.list }
+    private val lists = container.lists.observeLists()
+        .map { all -> all.map { it.list } }
         .distinctUntilChanged()
 
     val state: StateFlow<ListUiState> =
-        combine(list, tasks.observeList(listId), todayFlow, doneExpanded) { list, rows, today, expanded ->
-            ListUiState.build(list, rows, today, expanded, listId)
+        combine(lists, tasks.observeList(listId), todayFlow, doneExpanded) { lists, rows, today, expanded ->
+            ListUiState.build(lists, rows, today, expanded, listId)
         }.stateIn(viewModelScope, WHILE_SHOWN, ListUiState.loading(listId))
 
     private val _undo = TimedValue<UndoUi>(viewModelScope, DialMotion.UNDO_MILLIS)
@@ -184,7 +184,7 @@ class ListViewModel(
     }
 
     override fun rename(name: String) {
-        if (name.isBlank() || state.value.isInbox) return
+        if (name.isBlank()) return
         viewModelScope.launch { container.lists.rename(listId, name) }
     }
 

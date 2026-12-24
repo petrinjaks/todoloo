@@ -51,6 +51,20 @@ class TodolooDatabaseTest {
     }
 
     @Test
+    fun `a renamed Inbox keeps its name when the database file is reopened`() = runBlocking {
+        val first = DataModule(context, clock, RecordingReminderScheduler())
+        first.lists.rename(TaskList.INBOX_ID, "Someday")
+        first.database.close()
+
+        val second = DataModule(context, clock, RecordingReminderScheduler())
+        assertEquals(
+            listOf(TaskList(TaskList.INBOX_ID, "Someday", position = 0, isInbox = true)),
+            second.lists.getLists(),
+        )
+        second.database.close()
+    }
+
+    @Test
     fun `the Inbox exists from the first query`() = runBlocking {
         val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
         val inbox = data.database.lists().all().single()

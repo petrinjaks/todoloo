@@ -60,8 +60,10 @@ data class TaskList(
     val isInbox: Boolean = false,
 ) {
     companion object {
-        /** The Inbox always exists, always has this id, and cannot be renamed or deleted. */
+        /** The Inbox always exists, always has this id, and cannot be deleted. It can be renamed. */
         const val INBOX_ID: Long = 1L
+
+        /** The Inbox's name until the owner renames it. */
         const val INBOX_NAME: String = "Inbox"
     }
 }
