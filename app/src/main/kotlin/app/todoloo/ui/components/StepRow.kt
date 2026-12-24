@@ -59,12 +59,11 @@ fun StepRow(step: StepUi, onToggle: () -> Unit, onOpen: () -> Unit, modifier: Mo
 
 /** The check circle of a step, in a target as tall as its line. */
 @Composable
-fun StepCheck(step: StepUi, onToggle: () -> Unit, modifier: Modifier = Modifier) = CheckTarget(
+fun StepCheck(step: StepUi, onToggle: () -> Unit) = CheckTarget(
     checked = step.done,
     label = step.title,
     onToggle = onToggle,
     targetSize = DialDimens.StepRowHeight,
-    modifier = modifier,
     size = if (step.nested) CheckSize.NestedStep else CheckSize.Step,
 )
 

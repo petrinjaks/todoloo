@@ -19,6 +19,7 @@ import app.todoloo.ui.quickadd.TimeOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -485,6 +486,33 @@ class TaskDetailViewModelTest {
         vm.addStep("Sign it")
         advanceTimeBy(200)
         assertEquals(listOf("Book the appointment", "Take the receipt", "Sign it", "|", "Collect it"), vm.lines().drop(3))
+    }
+
+    @Test
+    fun `the step being typed never shows elsewhere while one before it is being stored and read again`() = test {
+        val memory = container
+        val slow = object : AppContainer by memory {
+            override val tasks = object : TaskRepository by memory.tasks {
+                private var reads = 0
+
+                /** The sheet is the first to read and learns of changes late; other reads are at once. */
+                override fun observeTask(taskId: Long) =
+                    if (reads++ == 0) memory.tasks.observeTask(taskId).onEach { delay(50) } else memory.tasks.observeTask(taskId)
+            }
+        }
+        val vm = TaskDetailViewModel(slow, SampleData.RENEW_PASSPORT)
+        val shown = mutableListOf<List<String>>()
+        backgroundScope.launch { vm.state.collect { if (it.loaded) shown += vm.lines() } }
+        advanceTimeBy(60)
+        vm.typeStepAfter(100L)
+        advanceTimeBy(60)
+        shown.clear()
+
+        vm.addStep("Sign it")
+        vm.typeStepAfter(100L)
+        advanceTimeBy(200)
+        assertEquals(listOf("Get new photos", "|", "Sign it", "Fill in the form"), vm.lines().take(4))
+        assertTrue("$shown", shown.all { it.indexOf("|") in 1..2 })
     }
 
     @Test

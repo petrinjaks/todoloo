@@ -131,7 +131,9 @@ class TaskDetailViewModel(
 
     /** Whether the owner's last pick of a time or day here left the reminder in the past. */
     private val pickPassed = MutableStateFlow(false)
+    /** Where the step being typed goes, and what may still correct that. */
     private val newStepPlace = MutableStateFlow(StepPlace(saved[KEY_NEW_STEP_PARENT], saved[KEY_NEW_STEP_BEFORE]))
+    private var placing: Job? = null
     private val _reminderSet = Channel<LocalTime>(Channel.CONFLATED)
 
     /** A reminder that will ring was just picked here, at this time. */
@@ -318,9 +320,11 @@ class TaskDetailViewModel(
         val place = placeAfter(stepId, state.value.steps) ?: return
         typeStepAt(place)
         // A step that was only just added is not among those yet, and can be the one that follows.
-        write {
-            val stored = tasks.observeTask(taskId).first()?.steps.orEmpty().toUi()
-            if (newStepPlace.value == place) placeAfter(stepId, stored)?.let(::typeStepAt)
+        // The place changes when the sheet has it too: before that it would be one unknown there.
+        placing = viewModelScope.launch {
+            val stored = writes.withLock { tasks.observeTask(taskId).first()?.steps.orEmpty().toUi() }
+            state.first { shown -> stored.all { step -> shown.steps.any { it.id == step.id } } }
+            placeAfter(stepId, stored)?.let(::typeStepAt)
         }
     }
 
@@ -335,6 +339,7 @@ class TaskDetailViewModel(
     override fun typeStepLast() = typeStepAt(StepPlace())
 
     private fun typeStepAt(place: StepPlace) {
+        placing?.cancel()
         saved[KEY_NEW_STEP_PARENT] = place.parentId
         saved[KEY_NEW_STEP_BEFORE] = place.beforeId
         newStepPlace.value = place
