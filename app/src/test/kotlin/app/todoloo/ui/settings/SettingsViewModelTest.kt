@@ -129,7 +129,7 @@ class SettingsViewModelTest {
         vm.export { out }
         assertEquals("backup", out.toString())
         assertTrue(closed)
-        assertEquals("Backup saved: 4 lists, 12 tasks and 1 step.", vm.state.value.backup?.text)
+        assertEquals("Backup saved: 4 lists, 12 tasks and 1 subtask.", vm.state.value.backup?.text)
         assertFalse(vm.state.value.backup!!.busy)
     }
 
@@ -138,7 +138,7 @@ class SettingsViewModelTest {
         val vm = vm()
         vm.import { ByteArrayInputStream("my backup".toByteArray()) }
         assertEquals("my backup", backup.imported)
-        assertEquals("Backup restored: 1 list, 1 task and 0 steps.", vm.state.value.backup?.text)
+        assertEquals("Backup restored: 1 list, 1 task and 0 subtasks.", vm.state.value.backup?.text)
     }
 
     @Test
@@ -161,7 +161,7 @@ class SettingsViewModelTest {
         val question = vm.state.value.importQuestion!!
         assertEquals("Replace everything with this backup?", question.title)
         assertEquals(
-            "It holds 34 tasks in 4 lists. Every task, list and step now in the app is replaced. This cannot be undone.",
+            "It holds 34 tasks in 4 lists. Every task, list and subtask now in the app is replaced. This cannot be undone.",
             question.message,
         )
 
@@ -173,7 +173,7 @@ class SettingsViewModelTest {
     @Test
     fun `the import question uses singular words for one`() {
         assertEquals(
-            "It holds 1 task in 1 list. Every task, list and step now in the app is replaced. This cannot be undone.",
+            "It holds 1 task in 1 list. Every task, list and subtask now in the app is replaced. This cannot be undone.",
             SettingsUiState.importQuestion(BackupSummary(lists = 1, tasks = 1, steps = 0)).message,
         )
     }

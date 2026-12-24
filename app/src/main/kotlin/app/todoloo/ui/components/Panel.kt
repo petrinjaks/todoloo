@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -35,8 +36,22 @@ fun DialPanel(
     )
 }
 
+/**
+ * A panel in a lazy column, for rows without a limit to their number: each of its [count] rows
+ * is made only as it scrolls into view. [row] draws the row at an index with the modifier it is
+ * given, and with a divider if told so. [key] is its own for every row of the column.
+ */
+fun LazyListScope.panelRows(
+    count: Int,
+    key: (Int) -> Any,
+    row: @Composable (index: Int, modifier: Modifier, showDivider: Boolean) -> Unit,
+) = items(count, key, contentType = { "row" }) { i ->
+    val last = i == count - 1
+    row(i, Modifier.clip(panelRowShape(first = i == 0, last)), !last)
+}
+
 /** The shape of one row of a panel whose rows are laid out one by one: round only at the panel's ends. */
-fun panelRowShape(first: Boolean, last: Boolean): Shape {
+private fun panelRowShape(first: Boolean, last: Boolean): Shape {
     val top = if (first) DialDimens.PanelRadius else 0.dp
     val bottom = if (last) DialDimens.PanelRadius else 0.dp
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)

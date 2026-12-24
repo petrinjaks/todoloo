@@ -18,13 +18,16 @@ import androidx.compose.ui.unit.Dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 
-/** The two sizes of check circle in the design. */
+/** The sizes of check circle in the design. */
 enum class CheckSize(val diameter: Dp) {
     /** In a task row. */
     Row(DialDimens.CheckSize),
 
-    /** In a step of the detail sheet. */
+    /** In a step. */
     Step(DialDimens.StepCheckSize),
+
+    /** In a step under another step. */
+    NestedStep(DialDimens.NestedStepCheckSize),
 }
 
 /**

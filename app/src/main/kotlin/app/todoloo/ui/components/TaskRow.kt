@@ -2,8 +2,11 @@ package app.todoloo.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -51,8 +57,9 @@ import kotlin.math.sign
 /**
  * What a task row shows, already worked out by the screen's view model from the
  * domain rules. Null items are left out. The order on screen is fixed: carried-over tag,
- * repeat word, step count, list name, day, reminder time.
+ * repeat word, list name, day, reminder time; then the steps, one to a line.
  */
+@Immutable
 data class TaskRowModel(
     val id: Long,
     val title: String,
@@ -61,8 +68,6 @@ data class TaskRowModel(
     val carriedTag: String? = null,
     /** "weekly" */
     val repeatLabel: String? = null,
-    /** "2 of 4" */
-    val stepsLabel: String? = null,
     /** The list name; null when the task is in no list, or where the screen already names it. */
     val listName: String? = null,
     /** "Mon 21": the task's day, on a list screen's Scheduled section. Null on day screens. */
@@ -71,11 +76,17 @@ data class TaskRowModel(
     val time: String? = null,
     /** Whether the time gets the yellow reminder dot (its reminder is still ahead). */
     val reminderLive: Boolean = false,
-)
+    /** Each step followed by the ones under it. Empty for a finished task. */
+    val steps: List<StepUi> = emptyList(),
+) {
+    /** The key of the row in a [SteadyColumn]: it changes with what decides the row's place there. */
+    val key: String get() = "$id $done $dayLabel $time"
+}
 
 /**
- * A 44 dp task row inside a [DialPanel]. The whole row opens the task ([onOpen]); the
- * check circle on the left finishes or reopens it ([onToggle]).
+ * A task inside a panel: a 44 dp row, and a [StepRow] under it for each step. The whole row
+ * opens the task ([onOpen]); the check circle on the left finishes or reopens it
+ * ([onToggle]), and the one of a step ticks that step ([onStepDone], with its id).
  *
  * When [finishing] is true the row already draws the finished look (filled circle,
  * struck-through title) while it waits to move to Done.
@@ -83,7 +94,8 @@ data class TaskRowModel(
  * Dragging the row to the left deletes it ([onDelete]), and to the right does what
  * [moveLabel] says ("Move to tomorrow", [onMove]): the words show behind the row, and
  * letting go past a third of the width does it. The row does not move to a side that has
- * nothing to do. TalkBack offers the same as custom actions.
+ * nothing to do. The steps go along, but a drag that starts on one of them does nothing, so
+ * reaching for a step never deletes its task. TalkBack offers the same as custom actions.
  */
 @Composable
 fun TaskRow(
@@ -96,6 +108,7 @@ fun TaskRow(
     moveLabel: String? = null,
     onMove: () -> Unit = {},
     onDelete: (() -> Unit)? = null,
+    onStepDone: (stepId: Long, done: Boolean) -> Unit = { _, _ -> },
 ) {
     val looksDone = model.done || finishing
     val reduce = rememberReduceMotion()
@@ -107,9 +120,9 @@ fun TaskRow(
     val side by remember { derivedStateOf { sign(offset.value) } }
     val past by remember { derivedStateOf { abs(offset.value) > width / 3f } }
 
-    // What the row showed when it was swiped away. Most rows are gone after that, but a list
-    // keeps a task that moved to tomorrow: the row comes back as soon as it shows the new day,
-    // or after a while if nothing changed because it could not be done.
+    // What the row showed when it was swiped away. The row is gone after that: a task that moved
+    // to another day has a new one there. It only comes back when it shows a change, or after a
+    // while if nothing changed because it could not be done.
     var swipedAway by remember { mutableStateOf<TaskRowModel?>(null) }
     LaunchedEffect(swipedAway, model) {
         val before = swipedAway ?: return@LaunchedEffect
@@ -125,14 +138,22 @@ fun TaskRow(
     val latestMove by rememberUpdatedState(move)
     val latestDelete by rememberUpdatedState(delete)
 
+    // Whether the finger came down on a step. A drag is only known as one some way from there.
+    var downOnStep by remember { mutableStateOf(false) }
     val swipe = if (moveLabel != null || onDelete != null) {
         Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                downOnStep = down.position.y >= DialDimens.RowHeight.toPx()
+            }
+        }.pointerInput(Unit) {
             // Where the finger has taken the row, also past where the row can go: on its way back
-            // the finger first undoes that part. Null in a drag of a row that is swiped away.
+            // the finger first undoes that part. Null in a drag that does nothing: of a row that is
+            // swiped away, or from a step.
             var dragged: Float? = null
             // Each step is in a coroutine, so that they come one after the other.
             detectHorizontalDragGestures(
-                onDragStart = { scope.launch { dragged = if (swipedAway == null) offset.value else null } },
+                onDragStart = { scope.launch { dragged = if (swipedAway == null && !downOnStep) offset.value else null } },
                 onDragEnd = {
                     scope.launch {
                         if (dragged == null) return@launch
@@ -171,40 +192,47 @@ fun TaskRow(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(DialDimens.RowHeight)
             .onSizeChanged { width = it.width }
             .then(swipe),
     ) {
         if (side != 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(if (past) DialColors.Ink else DialColors.Hair)
-                    .padding(horizontal = DialDimens.PanelPadding),
-                contentAlignment = if (side < 0f) Alignment.CenterEnd else Alignment.CenterStart,
-            ) {
-                DialText(if (side < 0f) DELETE_LABEL else moveLabel.orEmpty(), DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
+            Box(Modifier.matchParentSize().background(if (past) DialColors.Ink else DialColors.Hair)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(DialDimens.RowHeight).padding(horizontal = DialDimens.PanelPadding),
+                    contentAlignment = if (side < 0f) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    DialText(if (side < 0f) DELETE_LABEL else moveLabel.orEmpty(), DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
+                }
             }
         }
-        Row(
-            modifier = Modifier
+        Column(
+            Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .height(DialDimens.RowHeight)
                 .background(DialColors.Panel)
                 .then(if (showDivider) Modifier.divider() else Modifier)
-                .dialClickable(onClick = onOpen)
-                .then(actions)
-                .padding(end = DialDimens.PanelPadding),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(bottom = if (model.steps.isEmpty()) 0.dp else 6.dp),
         ) {
-            CheckTarget(
-                checked = looksDone,
-                label = model.title,
-                onToggle = onToggle,
-                targetSize = DialDimens.RowHeight,
-            )
-            TitleAndMeta(model, looksDone, Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(DialDimens.RowHeight)
+                    .dialClickable(onClick = onOpen)
+                    .then(actions)
+                    .padding(end = DialDimens.PanelPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CheckTarget(
+                    checked = looksDone,
+                    label = model.title,
+                    onToggle = onToggle,
+                    targetSize = DialDimens.RowHeight,
+                )
+                TitleAndMeta(model, looksDone, Modifier.weight(1f))
+            }
+            model.steps.forEach { step ->
+                key(step.id) { StepRow(step, onToggle = { onStepDone(step.id, !step.done) }, onOpen = onOpen) }
+            }
         }
     }
 }
@@ -217,17 +245,16 @@ private class MetaItem(val content: @Composable () -> Unit, val dropOrder: Int?)
 /**
  * The title and the items after it. When everything fits it is the familiar layout: the
  * title takes the room that is left and the items sit at the end. When it does not fit,
- * the title is the last thing to be cut: items give way first, each whole, least
- * important first: the list name, then the step count, then the repeat word. The
- * carried-over tag, the day and the time always stay. Only then is the title shortened.
+ * the title is the last thing to be cut: items give way first, each whole: the list name,
+ * then the repeat word. The carried-over tag, the day and the time always stay. Only then
+ * is the title shortened.
  */
 @Composable
 private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modifier = Modifier) {
     val metaColor = if (looksDone) DialColors.Done else DialColors.Muted
     val items = buildList {
         if (!looksDone) model.carriedTag?.let { add(MetaItem({ CarriedTag(it) }, dropOrder = null)) }
-        model.repeatLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 2)) }
-        if (!looksDone) model.stepsLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 1)) }
+        model.repeatLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 1)) }
         model.listName?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 0)) }
         model.dayLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = null)) }
         model.time?.let { add(MetaItem({ ReminderTime(it, live = model.reminderLive && !looksDone, done = looksDone) }, dropOrder = null)) }

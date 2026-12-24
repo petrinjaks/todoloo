@@ -278,7 +278,7 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         tasks.update(tasks.getTask(id)!!.copy(notes = "Bring the folder", repeatRule = RepeatRule.Weekly(DayOfWeek.SATURDAY)))
         val first = tasks.addStep(id, "Clear the inbox")
         tasks.addStep(id, "Plan the week")
-        tasks.updateStep(Step(id = first, taskId = id, title = "Clear the inbox", done = true))
+        tasks.setStepDone(first, done = true)
         scheduler.synced.clear()
 
         val completion = tasks.complete(id)!!
@@ -523,7 +523,9 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         val fee = tasks.addStep(id, "Pay the fee")
         assertRejected { tasks.addStep(id, " ") }
 
-        tasks.updateStep(Step(id = form, taskId = id, title = " Fill in the long form ", done = true))
+        tasks.renameStep(form, " Fill in the long form ")
+        assertRejected { tasks.renameStep(form, " ") }
+        tasks.setStepDone(form, done = true)
         tasks.deleteStep(photos)
 
         val detail = tasks.observeTask(id).now()!!
@@ -531,10 +533,78 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         assertEquals(listOf("Fill in the long form", "Pay the fee"), detail.steps.map { it.title })
         assertEquals(listOf(true, false), detail.steps.map { it.done })
         assertTrue(detail.steps[0].position < detail.steps[1].position)
+    }
 
-        val row = tasks.observeOpenForDay(today, today).now().single()
-        assertEquals(1, row.stepsDone)
-        assertEquals(2, row.stepsTotal)
+    /** The steps of the task as they are listed, those under another step with a dash. */
+    private suspend fun outline(id: Long): List<String> =
+        tasks.observeTask(id).now()!!.steps.outline().map { if (it.parentId == null) it.title else "- ${it.title}" }
+
+    @Test
+    fun `a step goes before another one or under it, and otherwise last`() = runTest {
+        val id = add("Pack")
+        val other = add("Shop")
+        val bread = tasks.addStep(other, "Bread")
+        val clothes = tasks.addStep(id, "Clothes")
+        val papers = tasks.addStep(id, "Papers")
+        val socks = tasks.addStep(id, "Socks", StepPlace(parentId = clothes))
+        tasks.addStep(id, "Jacket", StepPlace(parentId = clothes, beforeId = socks))
+        tasks.addStep(id, "Snacks", StepPlace(beforeId = papers))
+        tasks.addStep(id, "Boots", StepPlace(parentId = clothes))
+        tasks.addStep(id, "Torch")
+        assertEquals(listOf("Clothes", "- Jacket", "- Socks", "- Boots", "Snacks", "Papers", "Torch"), outline(id))
+
+        tasks.addStep(id, "Not a third level", StepPlace(parentId = socks))
+        tasks.addStep(id, "Not under another task's", StepPlace(parentId = bread))
+        tasks.addStep(id, "Not before one that is elsewhere", StepPlace(parentId = clothes, beforeId = papers))
+        assertEquals(
+            listOf(
+                "Clothes", "- Jacket", "- Socks", "- Boots", "- Not before one that is elsewhere",
+                "Snacks", "Papers", "Torch", "Not a third level", "Not under another task's",
+            ),
+            outline(id),
+        )
+        assertEquals(listOf("Bread"), outline(other))
+
+        tasks.deleteStep(clothes)
+        assertEquals(listOf("Snacks", "Papers", "Torch", "Not a third level", "Not under another task's"), outline(id))
+    }
+
+    @Test
+    fun `ticking a step ticks the ones under it, unticking only itself, and the task stays open`() = runTest {
+        val id = add("Pack")
+        val clothes = tasks.addStep(id, "Clothes")
+        val jacket = tasks.addStep(id, "Jacket", StepPlace(parentId = clothes))
+        tasks.addStep(id, "Socks", StepPlace(parentId = clothes))
+        val papers = tasks.addStep(id, "Papers")
+        suspend fun done() = tasks.observeTask(id).now()!!.steps.filter { it.done }.map { it.title }.toSet()
+
+        tasks.setStepDone(jacket, done = true)
+        assertEquals("the step above is not ticked", setOf("Jacket"), done())
+        tasks.setStepDone(clothes, done = true)
+        assertEquals(setOf("Clothes", "Jacket", "Socks"), done())
+        tasks.setStepDone(clothes, done = false)
+        assertEquals(setOf("Jacket", "Socks"), done())
+
+        tasks.setStepDone(clothes, done = true)
+        tasks.setStepDone(papers, done = true)
+        assertNull("the task is not finished with its last step", tasks.getTask(id)!!.completedAt)
+    }
+
+    @Test
+    fun `a row has the steps of an unfinished task in position order, and none once it is finished`() = runTest {
+        val id = add("Pack")
+        val papers = tasks.addStep(id, "Papers")
+        tasks.addStep(id, "Clothes", StepPlace(beforeId = papers))
+        add("No steps")
+        for (rows in listOf(tasks.observeOpenForDay(today, today), tasks.observeList(TaskList.HOME_ID), tasks.observeAll())) {
+            val steps = rows.now().associate { row -> row.task.title to row.steps.map { it.title } }
+            assertEquals(mapOf("Pack" to listOf("Clothes", "Papers"), "No steps" to emptyList()), steps)
+        }
+
+        tasks.complete(id)
+        for (rows in listOf(tasks.observeDoneForDay(today, today), tasks.observeList(TaskList.HOME_ID), tasks.observeAll())) {
+            assertEquals(emptyList<Step>(), rows.now().single { it.task.id == id }.steps)
+        }
     }
 
     @Test
@@ -650,6 +720,20 @@ abstract class TaskRepositoryContract : RepositoryContract() {
             before = { it.isEmpty() },
             after = { rows -> rows.map { it.task.id } == listOf(id) },
         ) { tasks.complete(id) }
+    }
+
+    @Test
+    fun `rows update when a step changes`() = runTest {
+        val id = add("Renew passport")
+        val step = tasks.addStep(id, "Pay the fee")
+        for (rows in listOf(tasks.observeOpenForDay(today, today), tasks.observeAll())) {
+            assertUpdates(
+                rows,
+                before = { !it.single().steps.single().done },
+                after = { it.single().steps.single().done },
+            ) { tasks.setStepDone(step, done = true) }
+            tasks.setStepDone(step, done = false)
+        }
     }
 
     @Test

@@ -10,11 +10,13 @@ import androidx.room.Upsert
 import app.todoloo.domain.TaskList
 import kotlinx.coroutines.flow.Flow
 
-/** The columns every task-row query selects: the task, its list, and its step counts. */
+/**
+ * What every task-row query selects: the task, its list's name, and the id by which
+ * [TaskRowEntity] gets its steps, which is null for a finished task. Read in one transaction
+ * with the steps, so the two never disagree.
+ */
 private const val ROW_SELECT = """
-    SELECT t.*, l.name AS listName,
-        (SELECT COUNT(*) FROM steps s WHERE s.taskId = t.id AND s.done = 1) AS stepsDone,
-        (SELECT COUNT(*) FROM steps s WHERE s.taskId = t.id) AS stepsTotal
+    SELECT t.*, l.name AS listName, CASE WHEN t.completedAt IS NULL THEN t.id END AS openId
     FROM tasks t LEFT JOIN lists l ON l.id = t.listId
 """
 
@@ -22,24 +24,30 @@ private const val ROW_SELECT = """
 interface TaskDao {
 
     /** Unfinished tasks assigned to [today] or earlier. Ordering is applied by the caller. */
+    @Transaction
     @Query("$ROW_SELECT WHERE t.completedAt IS NULL AND t.day IS NOT NULL AND t.day <= :today")
     fun observeOpenUpTo(today: Long): Flow<List<TaskRowEntity>>
 
     /** Unfinished tasks assigned to exactly [day]. Ordering is applied by the caller. */
+    @Transaction
     @Query("$ROW_SELECT WHERE t.completedAt IS NULL AND t.day = :day")
     fun observeOpenOn(day: Long): Flow<List<TaskRowEntity>>
 
     /** Tasks finished in the half-open interval [[from], [until]), most recent first. */
+    @Transaction
     @Query("$ROW_SELECT WHERE t.completedAt >= :from AND t.completedAt < :until ORDER BY t.completedAt DESC, t.id DESC")
     fun observeFinishedBetween(from: Long, until: Long): Flow<List<TaskRowEntity>>
 
     /** Finished tasks assigned to [day], most recently finished first. */
+    @Transaction
     @Query("$ROW_SELECT WHERE t.completedAt IS NOT NULL AND t.day = :day ORDER BY t.completedAt DESC, t.id DESC")
     fun observeFinishedOn(day: Long): Flow<List<TaskRowEntity>>
 
+    @Transaction
     @Query("$ROW_SELECT WHERE t.listId = :listId")
     fun observeList(listId: Long): Flow<List<TaskRowEntity>>
 
+    @Transaction
     @Query(ROW_SELECT)
     fun observeAll(): Flow<List<TaskRowEntity>>
 
@@ -107,17 +115,25 @@ interface StepDao {
     @Query("SELECT * FROM steps")
     suspend fun all(): List<StepEntity>
 
-    @Query("SELECT MAX(position) FROM steps WHERE taskId = :taskId")
-    suspend fun maxPosition(taskId: Long): Int?
-
     @Insert
     suspend fun insert(step: StepEntity): Long
 
     @Insert
     suspend fun insertAll(steps: List<StepEntity>): List<Long>
 
-    @Query("UPDATE steps SET title = :title, done = :done WHERE id = :stepId")
-    suspend fun setTitleAndDone(stepId: Long, title: String, done: Boolean)
+    /** Makes room for a step at [position]. */
+    @Query("UPDATE steps SET position = position + 1 WHERE taskId = :taskId AND position >= :position")
+    suspend fun moveDownFrom(taskId: Long, position: Int)
+
+    @Query("UPDATE steps SET title = :title WHERE id = :stepId")
+    suspend fun rename(stepId: Long, title: String)
+
+    /** Ticks the step and the steps under it. */
+    @Query("UPDATE steps SET done = 1 WHERE id = :stepId OR parentId = :stepId")
+    suspend fun tick(stepId: Long)
+
+    @Query("UPDATE steps SET done = 0 WHERE id = :stepId")
+    suspend fun untick(stepId: Long)
 
     @Query("DELETE FROM steps WHERE id = :stepId")
     suspend fun delete(stepId: Long)

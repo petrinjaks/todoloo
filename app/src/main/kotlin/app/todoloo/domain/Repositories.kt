@@ -99,12 +99,22 @@ interface TaskRepository {
     /** Deletes every finished task in the list, with their steps. */
     suspend fun clearDone(listId: Long)
 
-    /** Appends a step to the task and returns its id. The title is trimmed; blank throws. */
-    suspend fun addStep(taskId: Long, title: String): Long
+    /**
+     * Adds a step to the task at [place], as far as that exists (see [StepPlace.within]), and
+     * returns its id. The title is trimmed; blank throws.
+     */
+    suspend fun addStep(taskId: Long, title: String, place: StepPlace = StepPlace()): Long
 
-    /** Saves the title and done flag of an existing step. */
-    suspend fun updateStep(step: Step)
+    /** The title is trimmed; blank throws. */
+    suspend fun renameStep(stepId: Long, title: String)
 
+    /**
+     * Ticks or unticks a step. Ticking also ticks the steps under it; unticking changes only
+     * the step itself. The task is never finished by this.
+     */
+    suspend fun setStepDone(stepId: Long, done: Boolean)
+
+    /** Deletes the step and the steps under it. */
     suspend fun deleteStep(stepId: Long)
 }
 

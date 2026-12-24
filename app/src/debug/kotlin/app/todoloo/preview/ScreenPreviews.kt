@@ -166,6 +166,7 @@ private fun DetailPreview(
         // The sample sheet has the 14:55 reminder set.
         val task = container.tasks.getTask(SampleData.RENEW_PASSPORT)!!
         container.tasks.update(task.copy(reminderTime = LocalTime.of(14, 55)))
+        addNestedSteps(container)
     },
 ) {
     val container = remember { InMemoryAppContainer.preview() }
@@ -194,12 +195,12 @@ private fun DetailPreview(
     }
 }
 
-/** "Renew passport" in its sheet over Today. */
+/** "Renew passport" in its sheet over Today, with its steps and the steps under one of them. */
 @Preview(name = "Detail", widthDp = 360, heightDp = 720)
 @Composable
 fun DetailSheetPreview() = DetailPreview()
 
-/** The same sheet scrolled to its end: the steps and the notes. */
+/** The same sheet scrolled to its end: the list and the notes. */
 @Preview(name = "Detail, scrolled", widthDp = 360, heightDp = 720)
 @Composable
 fun DetailScrolledPreview() = DetailPreview(scrolled = true)
@@ -243,7 +244,7 @@ private val allWell = ReminderStatus(notificationsAllowed = true, exactAlarmsAll
 /** Settings with everything in order, just after an export. */
 @Preview(name = "Settings", widthDp = 360, heightDp = 720)
 @Composable
-fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 3 lists, 12 tasks and 4 steps."))
+fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 3 lists, 12 tasks and 4 subtasks."))
 
 /** Settings when notifications are off and the phone restricts the app. */
 @Preview(name = "Settings, problem", widthDp = 360, heightDp = 720)
@@ -264,6 +265,7 @@ private object NoListActions : ListActions {
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
     override fun reopen(taskId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveToTomorrow(taskId: Long) = Unit
     override fun delete(taskId: Long) = Unit
     override fun toggleDone() = Unit
@@ -293,14 +295,18 @@ private object NoDetailActions : TaskDetailActions {
     override fun setRepeatDays(days: Int) = Unit
     override fun chooseList(listId: Long?) = Unit
     override fun setNotes(notes: String) = Unit
-    override fun toggleStep(stepId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun renameStep(stepId: Long, title: String) = Unit
     override fun deleteStep(stepId: Long) = Unit
     override var newStep: String = ""
+    override fun typeStepAfter(stepId: Long) = Unit
+    override fun typeStepUnder(stepId: Long) = Unit
+    override fun typeStepLast() = Unit
     override fun addStep(title: String): Boolean = false
     override fun deleteTask() = Unit
     override fun suggestedTime(): LocalTime = LocalTime.of(15, 0)
     override suspend fun calendarEvent(): CalendarEvent? = null
+    override fun saveTypedNow() = Unit
 }
 
 private object NoSettingsActions : SettingsActions {

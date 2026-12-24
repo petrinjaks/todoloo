@@ -15,13 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +44,6 @@ import app.todoloo.ui.components.Chip
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.ColourKeys
 import app.todoloo.ui.components.DialMotion
-import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialSheet
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
@@ -56,11 +52,12 @@ import app.todoloo.ui.components.ScreenHeader
 import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.SheetLabel
 import app.todoloo.ui.components.SheetTitle
+import app.todoloo.ui.components.SteadyColumn
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.TextKey
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.dialClickable
-import app.todoloo.ui.components.panelRowShape
+import app.todoloo.ui.components.panelRows
 import app.todoloo.ui.components.rememberReduceMotion
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
@@ -69,6 +66,7 @@ import app.todoloo.ui.quickadd.TimeOption
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
+import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -86,7 +84,10 @@ fun ListRoute(
 ) {
     val container = LocalAppContainer.current
     val viewModel: ListViewModel = viewModel(key = "list-${listId ?: "all"}") { ListViewModel(container, listId) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    // After a while in another app the state starts over as not loaded. Leaving that out keeps
+    // the screen as it was, at its place.
+    val loadedState = remember(viewModel) { viewModel.state.filter { it.loaded } }
+    val state by loadedState.collectAsStateWithLifecycle(remember(viewModel) { viewModel.state.value })
     val quickAdd by viewModel.quickAddState.collectAsStateWithLifecycle()
     val undo by viewModel.undo.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -315,40 +316,52 @@ private fun Sections(
     onOpenTask: (Long) -> Unit,
     onClearDone: () -> Unit,
 ) {
-    // Only the finished rows can grow without end, so only they are laid out as they scroll
-    // into view. A lazy column stays with the item at its top when items come and go, so
-    // everything above them is one item that is always there: the list opens at its top, and
-    // a task that is added, finished or brought back never moves what is in view.
-    LazyColumn(Modifier.fillMaxSize()) {
-        item("open") {
-            Column(Modifier.fillMaxWidth()) {
-                if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
-                    DialText(
-                        text = state.emptyLine,
-                        style = DialType.Caption,
-                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    )
-                }
-                if (state.noDay.isNotEmpty()) {
-                    SectionLabel("No day")
-                    OpenPanel(state.noDay, finishing, onFinish, actions, onOpenTask)
-                }
-                if (state.scheduled.isNotEmpty()) {
-                    SectionLabel("Scheduled")
-                    OpenPanel(state.scheduled, finishing, onFinish, actions, onOpenTask)
-                }
+    // A list can have any number of tasks: each, with its steps, is made as it scrolls into view.
+    SteadyColumn(state) {
+        fun openRows(rows: List<ListRowUi>) = panelRows(rows.size, key = { rows[it].model.key }) { i, modifier, showDivider ->
+            val row = rows[i]
+            TaskRow(
+                model = row.model,
+                onToggle = { onFinish(row.model.id) },
+                onOpen = { onOpenTask(row.model.id) },
+                modifier = modifier,
+                showDivider = showDivider,
+                finishing = row.model.id in finishing,
+                moveLabel = row.moveLabel,
+                onMove = { actions.moveToTomorrow(row.model.id) },
+                onDelete = { actions.delete(row.model.id) },
+                onStepDone = actions::setStepDone,
+            )
+        }
+
+        if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
+            item("empty") {
+                DialText(
+                    text = state.emptyLine,
+                    style = DialType.Caption,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                )
             }
+        }
+        if (state.noDay.isNotEmpty()) {
+            item("no day") { SectionLabel("No day") }
+            openRows(state.noDay)
+        }
+        if (state.scheduled.isNotEmpty()) {
+            item("scheduled") { SectionLabel("Scheduled") }
+            openRows(state.scheduled)
         }
         if (state.done.isNotEmpty()) {
             item("done") { DoneHeader(state.doneLabel, state.doneExpanded, actions::toggleDone) }
             if (state.doneExpanded) {
-                itemsIndexed(state.done, key = { _, row -> row.model.id }) { i, row ->
+                panelRows(state.done.size, key = { state.done[it].model.key }) { i, modifier, showDivider ->
+                    val row = state.done[i]
                     TaskRow(
                         model = row.model,
                         onToggle = { actions.reopen(row.model.id) },
                         onOpen = { onOpenTask(row.model.id) },
-                        modifier = Modifier.clip(panelRowShape(first = i == 0, last = i == state.done.lastIndex)),
-                        showDivider = i < state.done.lastIndex,
+                        modifier = modifier,
+                        showDivider = showDivider,
                         onDelete = { actions.delete(row.model.id) },
                     )
                 }
@@ -363,32 +376,6 @@ private fun Sections(
         }
         // Room for the undo bar, so it never hides the last row for good.
         item("space") { Spacer(Modifier.height(DialDimens.RowHeight + DialDimens.Gap)) }
-    }
-}
-
-@Composable
-private fun OpenPanel(
-    rows: List<ListRowUi>,
-    finishing: Set<Long>,
-    onFinish: (Long) -> Unit,
-    actions: ListActions,
-    onOpenTask: (Long) -> Unit,
-) {
-    DialPanel {
-        rows.forEachIndexed { i, row ->
-            key(row.model.id) {
-                TaskRow(
-                    model = row.model,
-                    onToggle = { onFinish(row.model.id) },
-                    onOpen = { onOpenTask(row.model.id) },
-                    showDivider = i < rows.lastIndex,
-                    finishing = row.model.id in finishing,
-                    moveLabel = row.moveLabel,
-                    onMove = { actions.moveToTomorrow(row.model.id) },
-                    onDelete = { actions.delete(row.model.id) },
-                )
-            }
-        }
     }
 }
 

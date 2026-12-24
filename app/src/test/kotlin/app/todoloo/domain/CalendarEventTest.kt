@@ -18,8 +18,8 @@ class CalendarEventTest {
     private val day = LocalDate.of(2026, 12, 19)
     private val task = Task(id = 1, title = "Renew passport", day = day, createdAt = Instant.EPOCH)
 
-    private fun event(task: Task, steps: List<Step> = emptyList(), typedStep: String = "", zone: ZoneId = berlin) =
-        CalendarEvent.of(TaskDetail(task, steps), typedStep, zone)
+    private fun event(task: Task, steps: List<Step> = emptyList(), zone: ZoneId = berlin) =
+        CalendarEvent.of(TaskDetail(task, steps), zone)
 
     private fun step(id: Long, title: String, parentId: Long? = null, done: Boolean = false) =
         Step(id = id, taskId = 1, title = title, done = done, position = id.toInt(), parentId = parentId)
@@ -67,7 +67,7 @@ class CalendarEventTest {
             step(3, "Find a shop", parentId = 1, done = true),
             step(4, "Check the size", parentId = 1),
         )
-        val event = event(task.copy(notes = "Expires in March.\nBring the old one.\n"), steps, typedStep = " Pay the fee ")!!
+        val event = event(task.copy(notes = "Expires in March.\nBring the old one.\n"), steps)!!
         assertEquals("Renew passport", event.title)
         assertEquals(
             """
@@ -78,7 +78,6 @@ class CalendarEventTest {
                 – Find a shop (done)
                 – Check the size
             • Fill in the form (done)
-            • Pay the fee
             """.trimIndent(),
             event.description,
         )
@@ -86,7 +85,7 @@ class CalendarEventTest {
 
     @Test
     fun `the description has only what the task has`() {
-        assertEquals("", event(task, typedStep = "  ")!!.description)
+        assertEquals("", event(task)!!.description)
         assertEquals("Expires in March.", event(task.copy(notes = "Expires in March."))!!.description)
         assertEquals("• Get photos", event(task, listOf(step(1, "Get photos")))!!.description)
     }

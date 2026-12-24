@@ -67,7 +67,7 @@ class JsonBackupServiceTest {
         tasks.update(tasks.getTask(timed)!!.copy(notes = "Line one\nLine \"two\" â€” with Ã¼nÃ¯code âœ“"))
         tasks.addStep(timed, "First step")
         val second = tasks.addStep(timed, "Second step")
-        tasks.updateStep(Step(second, timed, "Second step", done = true))
+        tasks.setStepDone(second, done = true)
         later()
         val carried = tasks.add(NewTask("Carried", day = today.minusDays(3), reminderTime = LocalTime.of(8, 5)))
         later()
@@ -103,7 +103,7 @@ class JsonBackupServiceTest {
         tasks.complete(limited)
     }
 
-    /** Rewrites the steps, parents first. The app itself cannot put a step under another yet. */
+    /** Rewrites the steps, parents first. The app itself only puts a step under an older one. */
     private suspend fun StepDao.deleteEveryStepAndPutBack(change: (StepEntity) -> StepEntity) {
         val changed = all().map(change).sortedBy { it.parentId != null }
         deleteEverything()

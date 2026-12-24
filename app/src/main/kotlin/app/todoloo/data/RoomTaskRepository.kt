@@ -7,7 +7,7 @@ import app.todoloo.domain.NewTask
 import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
 import app.todoloo.domain.ReminderScheduler
-import app.todoloo.domain.Step
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
@@ -49,7 +49,7 @@ class RoomTaskRepository(
             entities.map { it.toDomain() }
                 .filter { DayRules.showsOn(it.task, day, today) }
                 .sortedWith(compareBy(DayRules.dayOrder) { it.task })
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     override fun observeDoneForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> {
@@ -61,7 +61,7 @@ class RoomTaskRepository(
         } else {
             tasks.observeFinishedOn(day.toEpochDay())
         }
-        return rows.map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        return rows.toRows()
     }
 
     override fun observeList(listId: Long): Flow<List<TaskRow>> =
@@ -70,7 +70,7 @@ class RoomTaskRepository(
     override fun observeAll(): Flow<List<TaskRow>> =
         tasks.observeAll().toRows()
 
-    /** Off the main thread: these hold every finished task too, which can be many. */
+    /** Off the main thread: there can be many tasks, each with its steps. */
     private fun Flow<List<TaskRowEntity>>.toRows(): Flow<List<TaskRow>> =
         map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -210,20 +210,28 @@ class RoomTaskRepository(
         removed.forEach(scheduler::cancel)
     }
 
-    override suspend fun addStep(taskId: Long, title: String): Long {
+    override suspend fun addStep(taskId: Long, title: String, place: StepPlace): Long {
         val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
         return db.withTransaction {
             require(tasks.get(taskId) != null) { "There is no task $taskId" }
-            val position = (steps.maxPosition(taskId) ?: -1) + 1
-            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position, parentId = null))
+            val others = steps.forTask(taskId).map { it.toDomain() }
+            val (parentId, beforeId) = place.within(others)
+            val position = others.firstOrNull { it.id == beforeId }?.position
+                ?.also { steps.moveDownFrom(taskId, it) }
+                ?: ((others.maxOfOrNull { it.position } ?: -1) + 1)
+            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position, parentId = parentId))
         }
     }
 
-    override suspend fun updateStep(step: Step) {
-        val clean = step.title.trim()
+    override suspend fun renameStep(stepId: Long, title: String) {
+        val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
-        steps.setTitleAndDone(step.id, clean, step.done)
+        steps.rename(stepId, clean)
+    }
+
+    override suspend fun setStepDone(stepId: Long, done: Boolean) {
+        if (done) steps.tick(stepId) else steps.untick(stepId)
     }
 
     override suspend fun deleteStep(stepId: Long) {

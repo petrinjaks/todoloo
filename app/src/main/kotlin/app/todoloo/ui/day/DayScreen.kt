@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.components.DayKeyRow
 import app.todoloo.ui.components.DialMotion
-import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialSheet
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
@@ -52,8 +49,10 @@ import app.todoloo.ui.components.GlyphKey
 import app.todoloo.ui.components.KeyGlyph
 import app.todoloo.ui.components.ListKeyRow
 import app.todoloo.ui.components.SectionLabel
+import app.todoloo.ui.components.SteadyColumn
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
+import app.todoloo.ui.components.panelRows
 import app.todoloo.ui.components.rememberReduceMotion
 import app.todoloo.ui.components.reveal
 import app.todoloo.ui.quickadd.DayOption
@@ -164,6 +163,7 @@ fun DayScreen(
                     },
                     onMoveLater = actions::moveLater,
                     onDelete = actions::delete,
+                    onStepDone = actions::setStepDone,
                 )
                 if (undo != null) {
                     UndoBar(
@@ -337,53 +337,52 @@ private fun Tasks(
     onOpenTask: (Long) -> Unit,
     onMoveLater: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+    onStepDone: (stepId: Long, done: Boolean) -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
+    // A day can have any number of tasks: each, with its steps, is made as it scrolls into view.
+    // Another day or list opens at its top.
+    SteadyColumn(state, key(state.day, state.shownList) { rememberLazyListState() }) {
         if (state.open.isNotEmpty()) {
-            DialPanel {
-                state.open.forEachIndexed { i, row ->
-                    key(row.id) {
-                        TaskRow(
-                            model = row,
-                            onToggle = { onFinish(row.id) },
-                            onOpen = { onOpenTask(row.id) },
-                            showDivider = i < state.open.lastIndex,
-                            finishing = row.id in finishing,
-                            moveLabel = state.moveLaterLabel,
-                            onMove = { onMoveLater(row.id) },
-                            onDelete = { onDelete(row.id) },
-                        )
-                    }
-                }
+            panelRows(state.open.size, key = { state.open[it].key }) { i, modifier, showDivider ->
+                val row = state.open[i]
+                TaskRow(
+                    model = row,
+                    onToggle = { onFinish(row.id) },
+                    onOpen = { onOpenTask(row.id) },
+                    modifier = modifier,
+                    showDivider = showDivider,
+                    finishing = row.id in finishing,
+                    moveLabel = state.moveLaterLabel,
+                    onMove = { onMoveLater(row.id) },
+                    onDelete = { onDelete(row.id) },
+                    onStepDone = onStepDone,
+                )
             }
         } else if (state.loaded) {
-            DialText(
-                text = state.emptyLine,
-                style = DialType.Caption,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            )
+            item("empty") {
+                DialText(
+                    text = state.emptyLine,
+                    style = DialType.Caption,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                )
+            }
         }
         if (state.done.isNotEmpty()) {
-            SectionLabel(state.doneLabel)
-            DialPanel {
-                state.done.forEachIndexed { i, row ->
-                    key(row.id) {
-                        TaskRow(
-                            model = row,
-                            onToggle = { onReopen(row.id) },
-                            onOpen = { onOpenTask(row.id) },
-                            showDivider = i < state.done.lastIndex,
-                            onDelete = { onDelete(row.id) },
-                        )
-                    }
-                }
+            item("done") { SectionLabel(state.doneLabel) }
+            // A task just finished can still be among the open ones for a moment. Its keys differ.
+            panelRows(state.done.size, key = { state.done[it].key }) { i, modifier, showDivider ->
+                val row = state.done[i]
+                TaskRow(
+                    model = row,
+                    onToggle = { onReopen(row.id) },
+                    onOpen = { onOpenTask(row.id) },
+                    modifier = modifier,
+                    showDivider = showDivider,
+                    onDelete = { onDelete(row.id) },
+                )
             }
         }
         // Room for the undo bar, so it never hides the last row for good.
-        Spacer(Modifier.height(DialDimens.RowHeight + DialDimens.Gap))
+        item("space") { Spacer(Modifier.height(DialDimens.RowHeight + DialDimens.Gap)) }
     }
 }

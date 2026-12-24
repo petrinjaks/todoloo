@@ -14,7 +14,7 @@ setting a day or a reminder takes one tap.
 - **Days first.** Today shows what is due, plus anything unfinished from earlier days,
   tagged "from Fri".
 - **One-tap scheduling.** Type a task, tap a day chip, a time chip and a list chip.
-- **Also:** lists, reminders with Done and Snooze, recurring tasks, steps, notes, and
+- **Also:** lists, reminders with Done and Snooze, recurring tasks, subtasks, notes, and
   backup to one JSON file.
 
 Android 8.0 or later.
@@ -38,7 +38,10 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
   chips. A new task goes to the list being shown (Home on All) unless another is picked.
 - **Finish:** tap the circle.
-- **Edit:** tap a task for its day, reminder, repeat, list, steps and notes. A daily
+- **Subtasks:** listed under their task, each with its own circle. In the task, type one
+  and press Enter for the next; the plus beside a subtask adds one under it, two levels in
+  all. Ticking a subtask ticks the ones under it, but never finishes the task.
+- **Edit:** tap a task for its subtasks, day, reminder, repeat, list and notes. A daily
   repeat can end after a chosen number of days, missed days included.
 - **Postpone:** swipe a task right to move it to tomorrow, or on a later day to the day
   after that one.
@@ -52,7 +55,7 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Without a day:** such a task waits in its list. The list key beside the calendar key
   opens the lists with everything in them.
 - **Add to calendar:** in a task with a day. The phone's calendar app opens with the title,
-  time, notes and steps filled in, to be saved there. The repeat is not included.
+  time, notes and subtasks filled in, to be saved there. The repeat is not included.
 - **Settings:** on the Lists screen. Preset reminder times, backup, and whether
   reminders can fire on time.
 

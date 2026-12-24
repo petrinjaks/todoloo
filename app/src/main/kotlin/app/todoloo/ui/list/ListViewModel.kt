@@ -44,6 +44,9 @@ interface ListActions {
     fun undo()
     fun reopen(taskId: Long)
 
+    /** Ticks or unticks a step of a task in view; see [app.todoloo.domain.TaskRepository.setStepDone]. */
+    fun setStepDone(stepId: Long, done: Boolean)
+
     /** Swipe right: the task goes to tomorrow, whether it had a day or not. */
     fun moveToTomorrow(taskId: Long)
 
@@ -183,6 +186,10 @@ class ListViewModel(
 
     override fun reopen(taskId: Long) {
         viewModelScope.launch { tasks.reopen(taskId) }
+    }
+
+    override fun setStepDone(stepId: Long, done: Boolean) {
+        viewModelScope.launch { tasks.setStepDone(stepId, done) }
     }
 
     override fun moveToTomorrow(taskId: Long) {

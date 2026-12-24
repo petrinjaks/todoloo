@@ -86,7 +86,7 @@ class AddToCalendarTest {
         show(SampleData.RENEW_PASSPORT)
         type("Title", "Renew my passport")
         type("Notes", "Bring the old one.")
-        type("Add a step", "Buy stamps")
+        type("Add a subtask", "Buy stamps")
 
         click(ADD)
 
