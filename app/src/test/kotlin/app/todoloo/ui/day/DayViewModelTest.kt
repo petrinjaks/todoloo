@@ -585,15 +585,20 @@ class DayViewModelTest {
     @Test
     fun `a limited repeat chosen after a move keeps its number of days when the move is undone`() = test {
         val vm = viewModel()
-        vm.moveLater(11L)
-        val sunday = saturday.plusDays(1)
-        container.tasks.update(
-            tasks().single { it.id == 11L }.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(sunday, days = 7)),
-        )
-        vm.undo()
         val task = tasks().single { it.id == 11L }
-        assertEquals(saturday, task.day)
-        assertEquals(RepeatLimit(saturday, days = 7), task.repeatLimit)
+        val begun = task.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(saturday.minusDays(3), days = 7))
+        for (before in listOf(task, begun)) {
+            container.tasks.update(before)
+            vm.moveLater(11L)
+            val sunday = saturday.plusDays(1)
+            container.tasks.update(
+                tasks().single { it.id == 11L }.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(sunday, days = 5)),
+            )
+            vm.undo()
+            val after = tasks().single { it.id == 11L }
+            assertEquals(saturday, after.day)
+            assertEquals(RepeatLimit(saturday, days = 5), after.repeatLimit)
+        }
     }
 
     @Test

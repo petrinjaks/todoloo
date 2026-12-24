@@ -106,14 +106,17 @@ class SwipeAndDeleteTest {
     /** Swipes the task, checks the undo bar and with [change] what was stored, then undoes it. */
     private fun checkSwipe(title: String, by: Float, says: String, change: () -> Unit) {
         val before = container.store.state.value.tasks.toSet()
-        swipe(await(title), by)
+        val row = await(title)
+        val shown = row.texts()
+        swipe(row, by)
         assertNotNull(says, node(says))
         change()
+        awaitUntil("$title still shows as it was") { node(title)?.texts() != shown }
 
         click("Undo")
         assertNull(node(says))
         assertEquals(before, container.store.state.value.tasks.toSet())
-        await(title)
+        awaitUntil("$title does not show as it was") { node(title)?.texts() == shown }
     }
 
     private fun task(title: String): Task? = container.store.state.value.tasks.singleOrNull { it.title == title }
@@ -153,22 +156,29 @@ class SwipeAndDeleteTest {
         settle()
     }
 
-    /** Waits for [label] to show. A list's tasks are put in order on another thread, in real time. */
+    /** Waits for [label] to show. */
     private fun await(label: String): SemanticsNode {
+        awaitUntil("$label does not show") { node(label) != null }
+        return node(label)!!
+    }
+
+    /** Waits until [met]. A list's tasks are put in order on another thread, in real time. */
+    private fun awaitUntil(failure: String, met: () -> Boolean) {
         val giveUp = System.nanoTime() + Duration.ofSeconds(10).toNanos()
-        while (true) {
-            node(label)?.let { return it }
-            check(System.nanoTime() < giveUp) { "$label does not show" }
+        while (!met()) {
+            check(System.nanoTime() < giveUp) { failure }
             Thread.sleep(20)
             idle(20)
         }
     }
 
+    private fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
     /** What shows or is described by [label]; something that can be tapped comes first. */
     private fun node(label: String): SemanticsNode? =
         (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
             .filter { node ->
-                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+                label in node.texts() ||
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(label)
             }
             .maxByOrNull { if (SemanticsActions.OnClick in it.config) 1 else 0 }

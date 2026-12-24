@@ -63,14 +63,15 @@ data class Task(
     }
 
     /**
-     * Undoes [movedTo], which was called on [before] when the date was [today]: this task on the
-     * day it had then, with the days of a limited repeat as they were. What else was changed
+     * Undoes [movedTo], which made [from] out of [to] when the date was [today]: this task on
+     * the day it had then, with the days of a limited repeat as they were. What else was changed
      * since is kept, as far as a task without a day can have it.
      */
-    fun movedBackTo(before: Task, today: LocalDate): Task {
-        val day = before.day ?: return copy(day = null)
-        val firstDay = before.repeatLimit?.firstDay ?: return movedTo(day, today)
-        return copy(day = day, repeatLimit = repeatLimit?.copy(firstDay = firstDay))
+    fun movedBack(from: Task, to: Task, today: LocalDate): Task {
+        val day = to.day ?: return copy(day = null)
+        // A limit that was chosen after the move has days of its own.
+        if (repeatLimit?.firstDay != from.repeatLimit?.firstDay) return movedTo(day, today)
+        return copy(day = day, repeatLimit = repeatLimit?.let { it.copy(firstDay = to.repeatLimit?.firstDay ?: it.firstDay) })
     }
 
     /**

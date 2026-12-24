@@ -43,7 +43,7 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Postpone:** swipe a task right to move it to tomorrow, or on a later day to the day
   after that one.
 - **Delete:** swipe a task left, or tap **Delete task** while editing it. Deleting a
-  repeating task ends the repeat.
+  repeating task that is not finished ends the repeat.
 - **Undo:** shows for a few seconds after finishing, postponing or deleting a task.
 - **Lists:** Today opens on Home. The round keys at the top switch to another list or to
   All, and a small number on a key counts the open tasks it has that day. A task can also

@@ -42,13 +42,14 @@ class TaskUndo(
     suspend fun move(taskId: Long, day: LocalDate, today: LocalDate) {
         val task = tasks.getTask(taskId) ?: return
         val rings = reminders.ringsAt(taskId)
-        tasks.update(task.movedTo(day, today))
+        val moved = task.movedTo(day, today)
+        tasks.update(moved)
         show("Moved to ${Words.dayInSentence(day, today)}: ${task.title}", task, rings) {
-            tasks.getTask(taskId)?.let { tasks.update(it.movedBackTo(task, today)) }
+            tasks.getTask(taskId)?.let { tasks.update(it.movedBack(from = moved, to = task, today)) }
         }
     }
 
-    /** Deletes the task with its steps. Deleting a repeating task ends the repeat. */
+    /** Deletes the task with its steps. Deleting an unfinished repeating task ends the repeat. */
     suspend fun delete(taskId: Long) {
         val rings = reminders.ringsAt(taskId)
         val deleted = tasks.delete(taskId) ?: return
