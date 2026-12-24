@@ -12,6 +12,8 @@ import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.domain.withNew
+import app.todoloo.ui.components.StepUi
+import app.todoloo.ui.components.toUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import kotlinx.coroutines.Job
@@ -309,9 +311,19 @@ class TaskDetailViewModel(
     override fun deleteStep(stepId: Long) = write { tasks.deleteStep(stepId) }
 
     override fun typeStepAfter(stepId: Long) {
-        val after = state.value.steps.dropWhile { it.id != stepId }
-        val step = after.firstOrNull() ?: return
-        typeStepAt(StepPlace(step.parentId, beforeId = after.drop(1).firstOrNull { it.parentId == step.parentId }?.id))
+        val place = placeAfter(stepId, state.value.steps) ?: return
+        typeStepAt(place)
+        // A step that was only just added is not among those yet, and can be the one that follows.
+        write {
+            val stored = tasks.observeTask(taskId).first()?.steps.orEmpty().toUi()
+            if (newStepPlace.value == place) placeAfter(stepId, stored)?.let(::typeStepAt)
+        }
+    }
+
+    private fun placeAfter(stepId: Long, steps: List<StepUi>): StepPlace? {
+        val after = steps.dropWhile { it.id != stepId }
+        val step = after.firstOrNull() ?: return null
+        return StepPlace(step.parentId, beforeId = after.drop(1).firstOrNull { it.parentId == step.parentId }?.id)
     }
 
     override fun typeStepUnder(stepId: Long) = typeStepAt(StepPlace(parentId = stepId))

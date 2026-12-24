@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
@@ -24,6 +25,7 @@ import app.todoloo.fake.SampleData
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +39,7 @@ import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** What the day screen has in view when its tasks, its day and its list change. */
 @RunWith(RobolectricTestRunner::class)
@@ -86,6 +89,24 @@ class DayScreenScrollTest {
     }
 
     @Test
+    fun `giving the first task in view a reminder, which sorts it first, leaves the others where they are`() {
+        show()
+        scrollDown()
+        val first = (1L..40L).first { inView("Task $it") }
+        fun place() = nodes().single { it.layoutInfo.isPlaced && it.shows("Task ${first + 2}") }.positionInRoot.y
+        // The row before it is out of view.
+        while (inView("Step 4 of ${first - 1}")) scrollBy(10f)
+        val before = place()
+
+        val rows = (1L..40L).map { row(it, today) }
+        val timed = rows.single { it.task.id == first }.let { it.copy(task = it.task.copy(reminderTime = LocalTime.of(14, 55))) }
+        state = DayUiState.build(today, today, listOf(timed) + rows.filter { it.task.id != first }, emptyList(), lists, TaskList.HOME_ID)
+        settle()
+        assertFalse(inView("Task $first"))
+        assertEquals(before, place())
+    }
+
+    @Test
     fun `a task that comes back above the others is in view at the top of the day`() {
         show(ids = 2L..40L)
         assertTrue(inView("Task 2"))
@@ -114,15 +135,20 @@ class DayScreenScrollTest {
     }
 
     /** The day and list keys scroll sideways, so only the tasks move. */
-    private fun scrollDown() {
-        nodes().forEach { it.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 2_000f) }
+    private fun scrollBy(pixels: Float) {
+        nodes().forEach { it.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, pixels) }
         settle()
+    }
+
+    private fun scrollDown() {
+        scrollBy(2_000f)
         assertFalse("the day is scrolled down", inView("Task 1"))
     }
 
-    private fun inView(text: String): Boolean = nodes().any { node ->
-        node.layoutInfo.isPlaced && !node.boundsInRoot.isEmpty && node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
-    }
+    private fun inView(text: String): Boolean = nodes().any { it.layoutInfo.isPlaced && !it.boundsInRoot.isEmpty && it.shows(text) }
+
+    private fun SemanticsNode.shows(text: String): Boolean =
+        config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
 
     private fun nodes() = (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
 

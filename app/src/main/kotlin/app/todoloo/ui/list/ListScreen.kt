@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,11 +48,11 @@ import app.todoloo.ui.components.DialSheet
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.InputPill
-import app.todoloo.ui.components.KeepPlace
 import app.todoloo.ui.components.ScreenHeader
 import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.SheetLabel
 import app.todoloo.ui.components.SheetTitle
+import app.todoloo.ui.components.SteadyColumn
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.TextKey
 import app.todoloo.ui.components.UndoBar
@@ -68,6 +66,7 @@ import app.todoloo.ui.quickadd.TimeOption
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
+import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -85,7 +84,10 @@ fun ListRoute(
 ) {
     val container = LocalAppContainer.current
     val viewModel: ListViewModel = viewModel(key = "list-${listId ?: "all"}") { ListViewModel(container, listId) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    // After a while in another app the state starts over as not loaded. Leaving that out keeps
+    // the screen as it was, at its place.
+    val loadedState = remember(viewModel) { viewModel.state.filter { it.loaded } }
+    val state by loadedState.collectAsStateWithLifecycle(remember(viewModel) { viewModel.state.value })
     val quickAdd by viewModel.quickAddState.collectAsStateWithLifecycle()
     val undo by viewModel.undo.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -315,14 +317,8 @@ private fun Sections(
     onClearDone: () -> Unit,
 ) {
     // A list can have any number of tasks: each, with its steps, is made as it scrolls into view.
-    val listState = rememberLazyListState()
-    listState.KeepPlace(state)
-    LazyColumn(Modifier.fillMaxSize(), listState) {
-        // With the day in its key, a task that moves to another day does not take the view along.
-        fun openRows(rows: List<ListRowUi>) = panelRows(
-            count = rows.size,
-            key = { "open ${rows[it].model.id} ${rows[it].model.dayLabel}" },
-        ) { i, modifier, showDivider ->
+    SteadyColumn(state) {
+        fun openRows(rows: List<ListRowUi>) = panelRows(rows.size, key = { rows[it].model.key }) { i, modifier, showDivider ->
             val row = rows[i]
             TaskRow(
                 model = row.model,
@@ -358,7 +354,7 @@ private fun Sections(
         if (state.done.isNotEmpty()) {
             item("done") { DoneHeader(state.doneLabel, state.doneExpanded, actions::toggleDone) }
             if (state.doneExpanded) {
-                panelRows(state.done.size, key = { "done ${state.done[it].model.id}" }) { i, modifier, showDivider ->
+                panelRows(state.done.size, key = { state.done[it].model.key }) { i, modifier, showDivider ->
                     val row = state.done[i]
                     TaskRow(
                         model = row.model,

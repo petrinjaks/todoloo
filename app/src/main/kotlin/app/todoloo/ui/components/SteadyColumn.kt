@@ -1,0 +1,82 @@
+package app.todoloo.ui.components
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+
+/**
+ * A lazy column that does not move what is in view when its [items] change:
+ * - The first item in view that is still there stays exactly where it is.
+ * - A column at its very top stays there, so that what joins above the first item is in view.
+ * - When the items are what they were before, as after Undo, and nothing was scrolled in between,
+ *   the column is back where it was, so that a row that had left the top is in view again.
+ *
+ * [content] makes the column out of [items]. Every item has a key, and an item that moves to
+ * another place gets another key, or the column would follow it there.
+ */
+@Composable
+fun SteadyColumn(items: Any, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    val places = remember(state) { Places(items) }
+    LaunchedEffect(places) {
+        snapshotFlow { state.isScrollInProgress }.collect { if (it) places.before = null }
+    }
+    DisposableEffect(places, items) {
+        // Called after the change and before the column is laid out with it. A scroll that is
+        // going on is not interrupted.
+        if (items != places.items && !state.isScrollInProgress) places.keep(state, items, content)
+        places.items = items
+        onDispose {}
+    }
+    LazyColumn(Modifier.fillMaxSize(), state, content = content)
+}
+
+/** The [items] a column has now, and where it was [before] they first changed since it was scrolled. */
+private class Places(var items: Any) {
+    var before: Place? = null
+
+    fun keep(state: LazyListState, newItems: Any, content: LazyListScope.() -> Unit) {
+        val index = state.firstVisibleItemIndex
+        val offset = state.firstVisibleItemScrollOffset
+        val before = before ?: Place(items, index, offset).also { before = it }
+        when {
+            newItems == before.items -> state.requestScrollToItem(before.index, before.offset)
+            index == 0 && offset == 0 -> state.requestScrollToItem(0)
+            else -> {
+                val keys = Keys().apply(content)
+                state.layoutInfo.visibleItemsInfo.firstOrNull { keys.indexOf(it.key) >= 0 }
+                    ?.let { state.requestScrollToItem(keys.indexOf(it.key), -it.offset) }
+            }
+        }
+    }
+}
+
+private class Place(val items: Any, val index: Int, val offset: Int)
+
+/** Collects the keys of a column's items without making the items. */
+private class Keys : LazyListScope {
+    private val keys = ArrayList<Any?>()
+
+    fun indexOf(key: Any): Int = keys.indexOf(key)
+
+    override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+        keys += key
+    }
+
+    override fun items(
+        count: Int,
+        key: ((index: Int) -> Any)?,
+        contentType: (index: Int) -> Any?,
+        itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+    ) {
+        repeat(count) { keys += key?.invoke(it) }
+    }
+}

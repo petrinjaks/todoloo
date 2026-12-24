@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,15 +15,27 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.todoloo.AppContainer
+import app.todoloo.LocalAppContainer
+import app.todoloo.domain.NewTask
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.Step
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
+import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -163,6 +176,63 @@ class ListScreenScrollTest {
         val scrolled = places()
         show(tasks)
         assertEquals("the list was scrolled since", scrolled, places())
+    }
+
+    @Test
+    fun `when a tall task goes that is mostly scrolled away, the tasks after it stay where they are`() {
+        val rest = (1L..40L).filter { it != 11L }.map { task(it, day = today.plusDays(2)) }
+        show(rest + task(11, day = today.plusDays(2), steps = 8))
+        scrollBy(280f + 10 * 44f)
+        val before = places()
+        assertTrue("the end of the tall one is in view", "Step 8 of 11" in before && "Task 11" !in before)
+
+        show(rest)
+        val after = places()
+        assertEquals(before.filterKeys { it.startsWith("Task ") }, after.filterKeys { it in before })
+        assertTrue("the ones before it fill the space", "Task 10" in after)
+    }
+
+    @Test
+    fun `a list is where it was after a while in another app`() {
+        val memory = InMemoryAppContainer.preview()
+        val container = object : AppContainer by memory {
+            override val tasks = object : TaskRepository by memory.tasks {
+                /** Reading the tasks takes a moment, as from the database. */
+                override fun observeList(listId: Long) =
+                    memory.tasks.observeList(listId).onStart { withContext(Dispatchers.Main) { delay(20) } }
+            }
+        }
+        val ids = runBlocking { (1..40).map { container.tasks.add(NewTask("Task $it")) } }
+        val steps = runBlocking { ids.associate { "Step of $it" to container.tasks.addStep(it, "Step of $it") } }
+        // The one the screen will use, with everything on the main thread's clock.
+        val factory = viewModelFactory { initializer { ListViewModel(container, TaskList.HOME_ID, background = Dispatchers.Main) } }
+        ViewModelProvider(controller.get(), factory)["list-${TaskList.HOME_ID}", ListViewModel::class]
+        controller.get().setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                ListRoute(TaskList.HOME_ID, onBack = {}, onOpenTask = {}, onReminderChosen = {})
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeView = checkNotNull(controller.get().window.decorView.findRoot())
+        settle()
+        scrollBy(1_500f)
+        val before = places()
+        assertTrue("the list is scrolled down", before.isNotEmpty() && "Task 1" !in before)
+        val step = before.keys.last { it in steps }
+        runBlocking { container.tasks.setStepDone(steps.getValue(step), done = true) }
+        settle()
+        assertEquals(before, places())
+
+        controller.pause().stop()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        controller.restart().start().resume()
+        // What shows while the tasks are read again is laid out too.
+        repeat(5) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5))
+            (composeView as RootForTest).measureAndLayoutForTest()
+        }
+        settle()
+        assertEquals(before, places())
     }
 
     @Test

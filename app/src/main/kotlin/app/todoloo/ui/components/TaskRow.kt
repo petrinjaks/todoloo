@@ -78,7 +78,10 @@ data class TaskRowModel(
     val reminderLive: Boolean = false,
     /** Each step followed by the ones under it. Empty for a finished task. */
     val steps: List<StepUi> = emptyList(),
-)
+) {
+    /** The key of the row in a [SteadyColumn]: it changes with what decides the row's place there. */
+    val key: String get() = "$id $done $dayLabel $time"
+}
 
 /**
  * A task inside a panel: a 44 dp row, and a [StepRow] under it for each step. The whole row

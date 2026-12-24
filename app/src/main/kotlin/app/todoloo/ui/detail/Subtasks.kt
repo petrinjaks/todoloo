@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,7 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -51,14 +60,15 @@ import app.todoloo.ui.components.stepIndent
 import app.todoloo.ui.components.stepStyle
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
+import kotlinx.coroutines.flow.first
 
 /**
  * The steps of the task, each edited in place, and among them the field for the next one,
  * "Add a subtask". The keyboard's action key goes on to the next subtask and never closes the
  * keyboard: in the field it adds what is typed, and in a step it brings the field to the line
- * after that step. The plus of a step brings the field under it; from there the action key on
- * an empty line leads back out. There is only ever this one field, so that it keeps the
- * keyboard as it moves.
+ * after that step and the ones under it. The plus of a step brings the field under it; from
+ * there the action key on an empty line leads back out. There is only ever this one field, so
+ * that it keeps the keyboard as it moves.
  */
 @Composable
 internal fun Subtasks(state: TaskDetailUiState, actions: TaskDetailActions) {
@@ -67,12 +77,17 @@ internal fun Subtasks(state: TaskDetailUiState, actions: TaskDetailActions) {
         snapshotFlow { typed.text.toString() }.collect { actions.newStep = it }
     }
     val focus = remember { FocusRequester() }
+    var onItsWay by remember { mutableStateOf(false) }
 
     fun add(): Boolean = actions.addStep(typed.text.toString()).also { if (it) typed.clearText() }
 
-    /** Moves the field with [move] to be typed in there. What was typed is added where it was. */
+    /**
+     * Moves the field with [move] to be typed in there. What was typed is added where it was.
+     * The field has the focus from now on, so that no key is lost, but is laid out there later.
+     */
     fun typeNext(move: () -> Unit) {
         if (!add()) typed.clearText()
+        onItsWay = true
         move()
         focus.requestFocus()
     }
@@ -87,6 +102,8 @@ internal fun Subtasks(state: TaskDetailUiState, actions: TaskDetailActions) {
                         field = typed,
                         nested = state.newStepParent != null,
                         line = state.newStepIndex,
+                        onItsWay = { onItsWay },
+                        onArrived = { onItsWay = false },
                         onNext = { if (!add()) state.newStepParent?.let(actions::typeStepAfter) },
                         onLeave = { if (typed.text.isBlank()) actions.typeStepLast() },
                         modifier = Modifier.focusRequester(focus),
@@ -152,27 +169,44 @@ private fun EditableStep(
 
 /**
  * The field for the next step, with its text in line with the titles of the steps beside it.
- * While it has the focus it is scrolled back into view when it moves to another [line].
+ * It is scrolled into view when it gets the focus and, while it has it, when it moves to
+ * another [line]. While it is [onItsWay] it is still laid out where it comes from, which must
+ * not be scrolled to; [onArrived] is called when it is at its new line.
  */
 @Composable
 private fun NewStep(
     field: TextFieldState,
     nested: Boolean,
     line: Int,
+    onItsWay: () -> Boolean,
+    onArrived: () -> Unit,
     onNext: () -> Unit,
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val inView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(line, nested) {
-        if (focused) inView.bringIntoView()
+    var laidOutAt by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(focused, line, nested, onItsWay()) {
+        if (focused) {
+            snapshotFlow { laidOutAt }.first { it == line }
+            onArrived()
+            inView.bringIntoView()
+        }
     }
     Box(
         Modifier
             .fillMaxWidth()
             .height(DialDimens.StepRowHeight)
+            .then(StayOutOfView(onItsWay))
             .bringIntoViewRequester(inView)
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    placeable.place(0, 0)
+                    laidOutAt = line
+                }
+            }
             .padding(start = titleStart(nested)),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -218,4 +252,23 @@ private fun StepField(
             }
         },
     )
+}
+
+/** While [on], nothing scrolls to what this is around, also not when it gets the focus. Read at that moment. */
+private data class StayOutOfView(val on: () -> Boolean) : ModifierNodeElement<StayOutOfViewNode>() {
+    override fun create() = StayOutOfViewNode(on)
+
+    override fun update(node: StayOutOfViewNode) {
+        node.on = on
+    }
+}
+
+private class StayOutOfViewNode(var on: () -> Boolean) : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        if (on()) return
+        bringIntoView {
+            boundsProvider()?.takeIf { isAttached && childCoordinates.isAttached }
+                ?.translate(requireLayoutCoordinates().localPositionOf(childCoordinates, Offset.Zero))
+        }
+    }
 }

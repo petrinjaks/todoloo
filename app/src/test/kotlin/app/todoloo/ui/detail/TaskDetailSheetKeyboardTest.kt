@@ -196,6 +196,24 @@ class TaskDetailSheetKeyboardTest {
     }
 
     @Test
+    fun `the field for the next subtask stays in view above the keyboard`() {
+        showRoute()
+        openKeyboard()
+        focus(FIELD)
+        repeat(12) {
+            typeStep("Subtask $it")
+            enter(FIELD)
+        }
+        val field = subtask(FIELD).boundsInRoot
+        assertTrue("the field is in view: $field", field.height > 0 && field.bottom <= node("Done")!!.boundsInRoot.top)
+
+        focus("Get new photos")
+        enter("Get new photos")
+        assertTrue("and when it goes to the top", subtask(FIELD).boundsInRoot.height > 0)
+        assertEquals(1, lines().indexOf(FIELD))
+    }
+
+    @Test
     fun `the plus of a subtask adds under it, and Enter on an empty line leads back out`() {
         showRoute()
         clickKey("Add a subtask under Fill in the form")

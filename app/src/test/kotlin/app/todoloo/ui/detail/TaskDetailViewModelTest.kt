@@ -1,11 +1,14 @@
 package app.todoloo.ui.detail
 
 import androidx.lifecycle.SavedStateHandle
+import app.todoloo.AppContainer
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
+import app.todoloo.domain.TaskRepository
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.RecordingReminderScheduler
 import app.todoloo.fake.SampleData
@@ -15,6 +18,7 @@ import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -458,6 +462,29 @@ class TaskDetailViewModelTest {
         vm.typeStepAfter(100L)
         vm.typeStepLast()
         assertEquals("|", vm.lines().last())
+    }
+
+    @Test
+    fun `the next step goes right after a step also when one that was just typed is still being stored`() = test {
+        val memory = container
+        val slow = object : AppContainer by memory {
+            override val tasks = object : TaskRepository by memory.tasks {
+                override suspend fun addStep(taskId: Long, title: String, place: StepPlace): Long {
+                    delay(50)
+                    return memory.tasks.addStep(taskId, title, place)
+                }
+            }
+        }
+        val vm = TaskDetailViewModel(slow, SampleData.RENEW_PASSPORT)
+        backgroundScope.launch { vm.state.collect {} }
+        vm.addStep("Collect it")
+        vm.typeStepAfter(103L)
+        advanceTimeBy(51)
+        assertEquals(listOf("Book the appointment", "|", "Collect it"), vm.lines().drop(3))
+        vm.addStep("Take the receipt")
+        vm.addStep("Sign it")
+        advanceTimeBy(200)
+        assertEquals(listOf("Book the appointment", "Take the receipt", "Sign it", "|", "Collect it"), vm.lines().drop(3))
     }
 
     @Test

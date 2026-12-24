@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,10 +46,10 @@ import app.todoloo.ui.components.DialSheet
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.GlyphKey
-import app.todoloo.ui.components.KeepPlace
 import app.todoloo.ui.components.KeyGlyph
 import app.todoloo.ui.components.ListKeyRow
 import app.todoloo.ui.components.SectionLabel
+import app.todoloo.ui.components.SteadyColumn
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.panelRows
@@ -342,11 +341,9 @@ private fun Tasks(
 ) {
     // A day can have any number of tasks: each, with its steps, is made as it scrolls into view.
     // Another day or list opens at its top.
-    val listState = key(state.day, state.shownList) { rememberLazyListState() }
-    listState.KeepPlace(state)
-    LazyColumn(Modifier.fillMaxSize(), listState) {
+    SteadyColumn(state, key(state.day, state.shownList) { rememberLazyListState() }) {
         if (state.open.isNotEmpty()) {
-            panelRows(state.open.size, key = { "open ${state.open[it].id}" }) { i, modifier, showDivider ->
+            panelRows(state.open.size, key = { state.open[it].key }) { i, modifier, showDivider ->
                 val row = state.open[i]
                 TaskRow(
                     model = row,
@@ -372,8 +369,8 @@ private fun Tasks(
         }
         if (state.done.isNotEmpty()) {
             item("done") { SectionLabel(state.doneLabel) }
-            // A task just finished can still be among the open ones for a moment, so the keys differ.
-            panelRows(state.done.size, key = { "done ${state.done[it].id}" }) { i, modifier, showDivider ->
+            // A task just finished can still be among the open ones for a moment. Its keys differ.
+            panelRows(state.done.size, key = { state.done[it].key }) { i, modifier, showDivider ->
                 val row = state.done[i]
                 TaskRow(
                     model = row,
