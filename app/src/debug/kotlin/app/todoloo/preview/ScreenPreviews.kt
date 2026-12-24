@@ -20,7 +20,6 @@ import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.components.DialPress
-import app.todoloo.ui.detail.DetailMode
 import app.todoloo.ui.detail.TaskDetailActions
 import app.todoloo.ui.detail.TaskDetailSheet
 import app.todoloo.ui.detail.TaskDetailUiState
@@ -162,7 +161,6 @@ fun AllPreview() = ListPreview(listId = null, doneExpanded = true, prepare = ::f
 @Composable
 private fun DetailPreview(
     taskId: Long = SampleData.RENEW_PASSPORT,
-    mode: DetailMode = DetailMode.Fields,
     scrolled: Boolean = false,
     prepare: suspend (InMemoryAppContainer) -> Unit = { container ->
         // The sample sheet has the 14:55 reminder set.
@@ -190,7 +188,6 @@ private fun DetailPreview(
                 state = state,
                 actions = NoDetailActions,
                 onClose = {},
-                initialMode = mode,
                 scrollState = remember { ScrollState(if (scrolled) 10_000 else 0) },
             )
         }
@@ -222,11 +219,6 @@ fun DetailCarriedPreview() = DetailPreview(
         )
     },
 )
-
-/** Deleting a task asks first. */
-@Preview(name = "Detail, delete", widthDp = 360, heightDp = 720)
-@Composable
-fun DetailDeletePreview() = DetailPreview(mode = DetailMode.ConfirmDelete)
 
 @Composable
 private fun SettingsPreview(status: ReminderStatus, note: BackupNote? = null, picker: Int? = null) {
@@ -273,6 +265,7 @@ private object NoListActions : ListActions {
     override fun undo() = Unit
     override fun reopen(taskId: Long) = Unit
     override fun moveToTomorrow(taskId: Long) = Unit
+    override fun delete(taskId: Long) = Unit
     override fun toggleDone() = Unit
     override fun editList(name: String, colour: Int) = Unit
     override fun deleteList() = Unit

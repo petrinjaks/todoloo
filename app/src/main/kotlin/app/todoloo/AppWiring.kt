@@ -12,6 +12,7 @@ import app.todoloo.domain.TodaySource
 import app.todoloo.reminders.RemindersModule
 import app.todoloo.system.LiveSystemClock
 import app.todoloo.system.SystemTodaySource
+import app.todoloo.ui.common.TaskUndo
 import java.time.Clock
 
 /** Chooses the implementations behind [AppContainer]: the database and real alarms. */
@@ -45,4 +46,5 @@ private class RealAppContainer(appContext: Context) : AppContainer {
     override val lists: ListRepository = data.lists
     override val settings: SettingsRepository = data.settings
     override val backup: BackupService = data.backup
+    override val undo = TaskUndo(tasks, reminders)
 }

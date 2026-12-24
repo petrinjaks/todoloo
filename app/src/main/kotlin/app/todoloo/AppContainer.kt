@@ -8,6 +8,7 @@ import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TodaySource
+import app.todoloo.ui.common.TaskUndo
 import java.time.Clock
 
 /**
@@ -26,6 +27,9 @@ interface AppContainer {
     val backup: BackupService
     val reminders: ReminderScheduler
     val reminderHealth: ReminderHealth
+
+    /** Finishing, moving and deleting tasks so that it can be undone from any screen. */
+    val undo: TaskUndo
 }
 
 /** The container for the composition. Provided by MainActivity, and by previews with fakes. */

@@ -178,9 +178,27 @@ class RoomTaskRepository(
         reopened?.let(scheduler::sync)
     }
 
-    override suspend fun delete(taskId: Long) {
-        tasks.delete(taskId)
+    override suspend fun delete(taskId: Long): TaskDetail? {
+        val deleted = db.withTransaction {
+            val task = tasks.get(taskId) ?: return@withTransaction null
+            val detail = TaskDetail(task.toDomain(), steps.forTask(taskId).map { it.toDomain() })
+            tasks.delete(taskId)
+            detail
+        }
         scheduler.cancel(taskId)
+        return deleted
+    }
+
+    override suspend fun restore(deleted: TaskDetail) {
+        val restored = db.withTransaction {
+            if (tasks.get(deleted.task.id) != null) return@withTransaction null
+            val task = deleted.task.copy(listId = existingListOrHome(deleted.task.listId))
+            tasks.insert(TaskEntity.from(task))
+            // A step can only be stored after the one it is under.
+            steps.insertAll(deleted.steps.sortedBy { it.parentId != null }.map(StepEntity::from))
+            task
+        }
+        restored?.let(scheduler::sync)
     }
 
     override suspend fun clearDone(listId: Long) {

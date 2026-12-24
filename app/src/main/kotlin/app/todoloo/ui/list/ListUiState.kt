@@ -9,11 +9,11 @@ import app.todoloo.ui.common.Words
 import app.todoloo.ui.components.TaskRowModel
 import java.time.LocalDate
 
-/** One row of a list screen: what it draws, and whether (and where) a swipe moves it. */
+/** One row of a list screen: what it draws, and what swiping it to the right does. */
 data class ListRowUi(
     val model: TaskRowModel,
     /** "Move to tomorrow"; null when the task is already on tomorrow or is finished. */
-    val swipeLabel: String?,
+    val moveLabel: String?,
 )
 
 /**
@@ -101,7 +101,7 @@ data class ListUiState(
                 openCount = if (open == 0) "" else "$open open",
                 noDay = sections.noDay.map { openRow(it, today, showDay = false, showList) },
                 scheduled = sections.scheduled.map { openRow(it, today, showDay = true, showList) },
-                done = sections.done.map { ListRowUi(rowModel(it, today, showDay = false, showList), swipeLabel = null) },
+                done = sections.done.map { ListRowUi(rowModel(it, today, showDay = false, showList), moveLabel = null) },
                 doneLabel = "Done · ${sections.done.size}",
                 doneExpanded = doneExpanded,
                 loaded = true,
@@ -110,7 +110,7 @@ data class ListUiState(
 
         private fun openRow(row: TaskRow, today: LocalDate, showDay: Boolean, showList: Boolean) = ListRowUi(
             model = rowModel(row, today, showDay, showList),
-            swipeLabel = MOVE_LABEL.takeUnless { row.task.day == today.plusDays(1) },
+            moveLabel = MOVE_LABEL.takeUnless { row.task.day == today.plusDays(1) },
         )
 
         /**

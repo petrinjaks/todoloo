@@ -556,6 +556,80 @@ class DayViewModelTest {
     }
 
     @Test
+    fun `undoing a move puts the task back as it was, a limited repeat included`() = test {
+        val vm = viewModel()
+        val task = tasks().single { it.id == 11L }
+        for (first in listOf(saturday, saturday.minusDays(1))) {
+            val before = task.copy(
+                day = first, reminderTime = LocalTime.of(9, 0), repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(first, days = 7),
+            )
+            container.tasks.update(before)
+            vm.moveLater(11L)
+            assertEquals("Moved to tomorrow: Send the revised offer", vm.undo.value?.message)
+            vm.undo()
+            assertNull(vm.undo.value)
+            assertEquals(before, tasks().single { it.id == 11L })
+        }
+    }
+
+    @Test
+    fun `undoing a move keeps what was changed after it`() = test {
+        val vm = viewModel()
+        val before = tasks().single { it.id == 11L }
+        vm.moveLater(11L)
+        container.tasks.update(tasks().single { it.id == 11L }.copy(title = "Send the final offer", notes = "By noon"))
+        vm.undo()
+        assertEquals(before.copy(title = "Send the final offer", notes = "By noon"), tasks().single { it.id == 11L })
+    }
+
+    @Test
+    fun `the undo bar of a move on a later day names the day after that one`() = test {
+        val vm = viewModel()
+        vm.selectDay(saturday.plusDays(1))
+        vm.moveLater(16L)
+        assertEquals("Moved to Mon 21: Order printer paper", vm.undo.value?.message)
+        vm.undo()
+        assertEquals(saturday.plusDays(1), tasks().single { it.id == 16L }.day)
+    }
+
+    @Test
+    fun `deleting a task shows the undo bar, and undo brings it back with its steps`() = test {
+        val vm = viewModelOnAll()
+        val before = container.store.state.value
+        vm.delete(SampleData.RENEW_PASSPORT)
+        assertFalse(vm.state.value.open.any { it.id == SampleData.RENEW_PASSPORT })
+        assertFalse(container.store.state.value.steps.any { it.taskId == SampleData.RENEW_PASSPORT })
+        assertEquals("Deleted: Renew passport", vm.undo.value?.message)
+
+        vm.undo()
+        assertNull(vm.undo.value)
+        assertEquals(before.tasks.toSet(), tasks().toSet())
+        assertEquals(before.steps.toSet(), container.store.state.value.steps.toSet())
+        assertEquals("2 of 4", vm.state.value.open.single { it.id == SampleData.RENEW_PASSPORT }.stepsLabel)
+    }
+
+    @Test
+    fun `deleting a repeating task ends the repeat, and undo restores it`() = test {
+        val vm = viewModel()
+        val before = tasks()
+        vm.delete(13L) // "Water the plants", weekly
+        assertTrue("no next occurrence is made", tasks().none { it.title == "Water the plants" })
+        vm.undo()
+        assertEquals(before.toSet(), tasks().toSet())
+    }
+
+    @Test
+    fun `a finished task can be deleted, and undo brings it back finished`() = test {
+        val vm = viewModel()
+        val before = tasks().single { it.id == 15L }
+        vm.delete(15L)
+        assertTrue(vm.state.value.done.isEmpty())
+        vm.undo()
+        assertEquals(before, tasks().single { it.id == 15L })
+        assertEquals(listOf("Book car service"), vm.state.value.done.map { it.title })
+    }
+
+    @Test
     fun `swiping on a past day moves a task to tomorrow, in lower case`() = test {
         val vm = viewModel()
         vm.selectDay(saturday.minusDays(1))

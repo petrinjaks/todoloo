@@ -1,6 +1,7 @@
 package app.todoloo.domain
 
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 
@@ -24,6 +25,12 @@ interface ReminderScheduler {
 
     /** The task was deleted: remove its alarm, its snooze and any notification shown for it. */
     fun cancel(taskId: Long)
+
+    /** When the snoozed reminder of the task shows again, or null when it is not snoozed. */
+    fun snoozedUntil(taskId: Long): Instant?
+
+    /** Snoozes the reminder of [task]: it shows again at [until]. Without a reminder, does nothing. */
+    fun snooze(task: Task, until: Instant)
 
     /**
      * Rebuilds every alarm from the stored tasks. Called after the phone restarts, after

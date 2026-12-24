@@ -252,6 +252,35 @@ class ReminderReceiversTest {
     }
 
     @Test
+    fun `undoing a finish, a move or a delete brings the snooze back`() = runTest {
+        val changes = listOf<suspend (Long) -> Unit>(
+            { env.undo.complete(it) },
+            { env.undo.move(it, TODAY.plusDays(1), TODAY) },
+            { env.undo.delete(it) },
+        )
+        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 0)))
+        env.clock.advance(Duration.ofHours(1))
+        env.fire(env.onlyAlarm)
+        env.notificationFor(id)!!.actions[1].actionIntent.send() // Snooze
+        env.idle()
+        val snoozed = env.onlyAlarm.triggerAtMs
+        val task = env.task(id)
+        env.clock.advance(Duration.ofMinutes(10))
+
+        for (change in changes) {
+            change(id)
+            assertTrue("the snooze is dropped", env.alarms.none { it.triggerAtMs == snoozed })
+            env.undo.undo()
+            env.idle()
+            assertEquals(task, env.task(id))
+            assertEquals(snoozed, env.onlyAlarm.triggerAtMs)
+        }
+        env.clock.advance(Duration.ofMinutes(50))
+        env.fire(env.onlyAlarm)
+        assertNotNull(env.notificationFor(id))
+    }
+
+    @Test
     fun `finishing a snoozed task in the app drops the snooze`() = runTest {
         val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(14, 0)))
         fireOnlyAlarm()

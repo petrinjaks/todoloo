@@ -8,6 +8,7 @@ import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TodaySource
+import app.todoloo.ui.common.TaskUndo
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -29,6 +30,7 @@ class InMemoryAppContainer(
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val undo = TaskUndo(tasks, reminders)
 
     companion object {
         /**

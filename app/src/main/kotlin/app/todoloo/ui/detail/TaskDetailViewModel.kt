@@ -66,7 +66,7 @@ interface TaskDetailActions {
     /** Appends a step; false when the title is blank. */
     fun addStep(title: String): Boolean
 
-    /** Deletes the task with its steps. */
+    /** Deletes the task with its steps, a step being typed included. The undo bar brings it back. */
     fun deleteTask()
 
     /** Where the time picker starts when the task has no reminder: the next full hour. */
@@ -267,8 +267,8 @@ class TaskDetailViewModel(
     }
 
     override fun deleteTask() {
-        newStep = ""
-        viewModelScope.launch { writes.withLock { tasks.delete(taskId) } }
+        addStep(newStep)
+        viewModelScope.launch { writes.withLock { container.undo.delete(taskId) } }
     }
 
     override fun suggestedTime(): LocalTime =

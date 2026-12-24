@@ -16,11 +16,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +44,9 @@ import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * What a task row shows, already worked out by the screen's view model from the
@@ -76,9 +80,10 @@ data class TaskRowModel(
  * When [finishing] is true the row already draws the finished look (filled circle,
  * struck-through title) while it waits to move to Done.
  *
- * With [onSwipe] set, dragging the row to the left reveals [swipeLabel] ("Move to
- * tomorrow") behind it; letting go past a third of the width calls [onSwipe]. The same
- * action is offered to TalkBack as a custom action.
+ * Dragging the row to the left deletes it ([onDelete]), and to the right does what
+ * [moveLabel] says ("Move to tomorrow", [onMove]): the words show behind the row, and
+ * letting go past a third of the width does it. The row does not move to a side that has
+ * nothing to do. TalkBack offers the same as custom actions.
  */
 @Composable
 fun TaskRow(
@@ -88,36 +93,49 @@ fun TaskRow(
     modifier: Modifier = Modifier,
     showDivider: Boolean = true,
     finishing: Boolean = false,
-    swipeLabel: String? = null,
-    onSwipe: (() -> Unit)? = null,
+    moveLabel: String? = null,
+    onMove: () -> Unit = {},
+    onDelete: (() -> Unit)? = null,
 ) {
     val looksDone = model.done || finishing
     val reduce = rememberReduceMotion()
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableIntStateOf(0) }
-    var committed by remember { mutableStateOf(false) }
-    val threshold = width / 3f
+    // Which way the row is off its place, and whether it is far enough. Derived, so that a
+    // drag recomposes the row only when one of the two changes, not with every pixel.
+    val side by remember { derivedStateOf { sign(offset.value) } }
+    val past by remember { derivedStateOf { abs(offset.value) > width / 3f } }
 
-    // If the row is still here a while after it was swiped away (the move failed or
-    // was not possible), bring it back.
-    LaunchedEffect(committed) {
-        if (committed) {
-            delay(1_000)
-            offset.snapTo(0f)
-            committed = false
-        }
+    // What the row showed when it was swiped away. Most rows are gone after that, but a list
+    // keeps a task that moved to tomorrow: the row comes back as soon as it shows the new day,
+    // or after a while if nothing changed because it could not be done.
+    var swipedAway by remember { mutableStateOf<TaskRowModel?>(null) }
+    LaunchedEffect(swipedAway, model) {
+        val before = swipedAway ?: return@LaunchedEffect
+        if (model == before) delay(1_000)
+        offset.snapTo(0f)
+        swipedAway = null
     }
 
-    val swipe = if (onSwipe != null && !looksDone) {
-        Modifier.pointerInput(onSwipe) {
+    // A row that was just ticked stays in its place until it has moved to Done.
+    val move = onMove.takeIf { moveLabel != null && !looksDone }
+    val delete = onDelete.takeIf { !finishing }
+    val latestModel by rememberUpdatedState(model)
+    val latestMove by rememberUpdatedState(move)
+    val latestDelete by rememberUpdatedState(delete)
+
+    val swipe = if (moveLabel != null || onDelete != null) {
+        Modifier.pointerInput(Unit) {
             detectHorizontalDragGestures(
+                // In a coroutine, so that it comes after the drags that are still waiting in theirs.
                 onDragEnd = {
                     scope.launch {
-                        if (-offset.value > threshold) {
-                            if (!reduce) offset.animateTo(-width.toFloat(), dialTween(false))
-                            committed = true
-                            onSwipe()
+                        val action = if (offset.value < 0f) latestDelete else latestMove
+                        if (past && action != null) {
+                            if (!reduce) offset.animateTo(sign(offset.value) * width, dialTween(false))
+                            swipedAway = latestModel
+                            action()
                         } else {
                             offset.animateTo(0f, dialTween(reduce))
                         }
@@ -126,20 +144,22 @@ fun TaskRow(
                 onDragCancel = { scope.launch { offset.animateTo(0f, dialTween(reduce)) } },
             ) { change, dx ->
                 change.consume()
-                scope.launch { offset.snapTo((offset.value + dx).coerceIn(-width.toFloat(), 0f)) }
+                scope.launch {
+                    val left = if (latestDelete != null) -width.toFloat() else 0f
+                    val right = if (latestMove != null) width.toFloat() else 0f
+                    offset.snapTo((offset.value + dx).coerceIn(left, right))
+                }
             }
         }
     } else {
         Modifier
     }
 
-    val actions = if (onSwipe != null && swipeLabel != null && !looksDone) {
-        Modifier.semantics {
-            customActions = listOf(CustomAccessibilityAction(swipeLabel) { onSwipe(); true })
-        }
-    } else {
-        Modifier
+    val spoken = buildList {
+        if (move != null && moveLabel != null) add(CustomAccessibilityAction(moveLabel) { move(); true })
+        if (delete != null) add(CustomAccessibilityAction(DELETE_LABEL) { delete(); true })
     }
+    val actions = if (spoken.isEmpty()) Modifier else Modifier.semantics { customActions = spoken }
 
     Box(
         modifier = modifier
@@ -148,16 +168,15 @@ fun TaskRow(
             .onSizeChanged { width = it.width }
             .then(swipe),
     ) {
-        if (offset.value != 0f && swipeLabel != null) {
-            val past = -offset.value > threshold
+        if (side != 0f) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .background(if (past) DialColors.Ink else DialColors.Hair)
                     .padding(horizontal = DialDimens.PanelPadding),
-                contentAlignment = Alignment.CenterEnd,
+                contentAlignment = if (side < 0f) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
-                DialText(swipeLabel, DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
+                DialText(if (side < 0f) DELETE_LABEL else moveLabel.orEmpty(), DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
             }
         }
         Row(
@@ -182,6 +201,8 @@ fun TaskRow(
         }
     }
 }
+
+private const val DELETE_LABEL = "Delete"
 
 /** One item after the title, and whether it gives way when the row is too narrow. */
 private class MetaItem(val content: @Composable () -> Unit, val dropOrder: Int?)

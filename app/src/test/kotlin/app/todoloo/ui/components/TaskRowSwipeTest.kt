@@ -1,0 +1,229 @@
+package app.todoloo.ui.components
+
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** Swiping a task row to either side. One dp is one pixel, so a third of the row is 120. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h720dp-mdpi")
+class TaskRowSwipeTest {
+
+    private var model by mutableStateOf(TaskRowModel(1, "Buy milk"))
+    private var finishing by mutableStateOf(false)
+    private var moveLabel by mutableStateOf<String?>("Move to tomorrow")
+    private var canDelete by mutableStateOf(true)
+    private val done = mutableListOf<String>()
+    private lateinit var controller: ActivityController<ComponentActivity>
+    private lateinit var composeView: View
+
+    @Before
+    fun showRow() {
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        activity.setContent {
+            TaskRow(
+                model,
+                onToggle = {},
+                onOpen = { done += "open" },
+                finishing = finishing,
+                moveLabel = moveLabel,
+                onMove = { done += "move" },
+                onDelete = if (canDelete) ({ done += "delete" }) else null,
+            )
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeView = checkNotNull(activity.window.decorView.findRoot())
+        settle()
+    }
+
+    /** An activity left open keeps Compose from drawing in the test classes that run after this one. */
+    @After
+    fun closeActivity() {
+        controller.pause().stop().destroy()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+    }
+
+    @Test
+    fun `a swipe to the left deletes and one to the right moves`() {
+        swipe(-200f)
+        assertEquals(listOf("delete"), done)
+        awaitRowBack()
+        swipe(200f)
+        assertEquals(listOf("delete", "move"), done)
+    }
+
+    @Test
+    fun `the words for what will happen show on the side that opens`() {
+        val lift = drag(-60f)
+        assertTrue("Delete" in texts())
+        assertEquals(-60f, rowLeft())
+        lift()
+        settle()
+        val liftAgain = drag(60f)
+        assertTrue("Move to tomorrow" in texts())
+        assertEquals(60f, rowLeft())
+        liftAgain()
+    }
+
+    @Test
+    fun `a swipe that is too short does nothing, and the row goes back`() {
+        swipe(-100f)
+        swipe(100f)
+        assertEquals(emptyList<String>(), done)
+        assertEquals(0f, rowLeft())
+    }
+
+    @Test
+    fun `the row does not move to a side with nothing to do`() {
+        moveLabel = null
+        settle()
+        val lift = drag(200f)
+        assertEquals(0f, rowLeft())
+        lift()
+        settle()
+        assertEquals(emptyList<String>(), done)
+        assertEquals(listOf("Delete"), spokenActions())
+
+        moveLabel = "Move to tomorrow"
+        canDelete = false
+        settle()
+        swipe(-200f)
+        assertEquals(emptyList<String>(), done)
+        assertEquals(listOf("Move to tomorrow"), spokenActions())
+    }
+
+    @Test
+    fun `a finished row can only be deleted, and one that is being finished stays put`() {
+        finishing = true
+        settle()
+        swipe(-200f)
+        swipe(200f)
+        assertEquals(emptyList<String>(), done)
+        assertEquals(emptyList<String>(), spokenActions())
+
+        finishing = false
+        model = model.copy(done = true)
+        settle()
+        swipe(200f)
+        assertEquals(emptyList<String>(), done)
+        assertEquals(listOf("Delete"), spokenActions())
+        swipe(-200f)
+        assertEquals(listOf("delete"), done)
+    }
+
+    @Test
+    fun `TalkBack offers both, and they do the same`() {
+        assertEquals(listOf("Move to tomorrow", "Delete"), spokenActions())
+        row().config[SemanticsActions.CustomActions].forEach { assertTrue(it.action()) }
+        assertEquals(listOf("move", "delete"), done)
+    }
+
+    @Test
+    fun `a row that stays after its swipe is back as soon as it shows the change, and otherwise after a while`() {
+        val lift = drag(200f)
+        lift()
+        idle(300)
+        assertEquals(listOf("move"), done)
+        assertEquals("swiped away", 360f, rowLeft())
+        model = model.copy(dayLabel = "Tomorrow")
+        idle(100)
+        assertEquals(0f, rowLeft())
+
+        val liftAgain = drag(200f)
+        liftAgain()
+        idle(300)
+        assertEquals("swiped away", 360f, rowLeft())
+        awaitRowBack()
+    }
+
+    /** Waits until a row that is still there comes back after its swipe. That wait is in real time. */
+    private fun awaitRowBack() {
+        val giveUp = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (rowLeft() != 0f) {
+            check(System.nanoTime() < giveUp) { "The row did not come back" }
+            Thread.sleep(20)
+            idle(20)
+        }
+    }
+
+    private fun swipe(by: Float) {
+        val lift = drag(by)
+        lift()
+        settle()
+    }
+
+    /**
+     * Moves the row sideways [by] pixels, on top of the distance a finger covers before it counts as a
+     * drag, and leaves the finger down. Returns what lifts it.
+     */
+    private fun drag(by: Float): () -> Unit {
+        val start = SystemClock.uptimeMillis()
+        val from = 180f
+        fun send(action: Int, x: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, 22f, 0)
+            composeView.dispatchTouchEvent(event)
+            event.recycle()
+            idle(16)
+        }
+        val slop = ViewConfiguration.get(composeView.context).scaledTouchSlop * if (by < 0) -1 else 1
+        send(MotionEvent.ACTION_DOWN, from)
+        send(MotionEvent.ACTION_MOVE, from + slop)
+        for (step in 1..8) send(MotionEvent.ACTION_MOVE, from + slop + by * step / 8)
+        return { send(MotionEvent.ACTION_UP, from + slop + by) }
+    }
+
+    /** Where the row's own left edge is: its place is 0. */
+    private fun rowLeft(): Float = row().positionInRoot.x
+
+    /** The node of the row, which opens the task and has its title. */
+    private fun row(): SemanticsNode = nodes().single { "Buy milk" in it.texts() && SemanticsActions.OnClick in it.config }
+
+    private fun spokenActions(): List<String> = row().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+
+    private fun texts(): List<String> = nodes().flatMap { it.texts() }
+
+    private fun SemanticsNode.texts(): List<String> = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    private fun nodes(): List<SemanticsNode> = (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+
+    /** Lets [millis] pass, then asks for the layout: nothing is drawn here. */
+    private fun idle(millis: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        (composeView as RootForTest).measureAndLayoutForTest()
+    }
+
+    private fun settle() = repeat(2) { idle(1_000) }
+
+    private fun View.findRoot(): View? = when {
+        this is RootForTest -> this
+        this is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).findRoot() }
+        else -> null
+    }
+}

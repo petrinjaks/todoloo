@@ -69,6 +69,13 @@ class AlarmReminderScheduler(
 
     override fun cancel(taskId: Long) = synchronized(lock) { clear(taskId) }
 
+    override fun snoozedUntil(taskId: Long): Instant? = store.snoozeAt(taskId)
+
+    override fun snooze(task: Task, until: Instant): Unit = synchronized(lock) {
+        store.setSnooze(task.id, until)
+        sync(task)
+    }
+
     /**
      * Rebuilds every alarm from [TaskRepository.openTasksWithReminder]. First drops the
      * alarms and bookkeeping of tasks that no longer have a reminder; then, for each open
@@ -120,8 +127,7 @@ class AlarmReminderScheduler(
             cancel(taskId)
             return
         }
-        store.setSnooze(taskId, clock.instant().plus(SNOOZE))
-        sync(task)
+        snooze(task, clock.instant().plus(SNOOZE))
     }
 
     /**

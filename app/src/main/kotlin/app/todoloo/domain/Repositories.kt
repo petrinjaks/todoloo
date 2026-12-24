@@ -10,8 +10,8 @@ import java.time.LocalTime
  * Every implementation is given a [java.time.Clock] and a [ReminderScheduler] when it is
  * built. "Now" and "today" in the write methods come from that clock. After every write
  * that can change when a reminder should fire, the implementation tells the scheduler:
- * [ReminderScheduler.sync] with the stored task after add, update, complete, undo and
- * reopen (for each task touched), and [ReminderScheduler.cancel] after a delete.
+ * [ReminderScheduler.sync] with the stored task after add, update, complete, undo, reopen
+ * and restore (for each task touched), and [ReminderScheduler.cancel] after a delete.
  *
  * Flows emit the current value on collection and again after every relevant change.
  * Suspend functions are safe to call from the main thread.
@@ -87,8 +87,14 @@ interface TaskRepository {
     /** Marks a finished task unfinished again. Does not touch any later occurrence. */
     suspend fun reopen(taskId: Long)
 
-    /** Deletes the task and its steps. */
-    suspend fun delete(taskId: Long)
+    /** Deletes the task and its steps, and returns them for [restore]. Null when the task does not exist. */
+    suspend fun delete(taskId: Long): TaskDetail?
+
+    /**
+     * Reverses [delete]: the task and its steps are back exactly as they were, ids included.
+     * If the list is gone by now, the task goes to Home. Does nothing when the task exists.
+     */
+    suspend fun restore(deleted: TaskDetail)
 
     /** Deletes every finished task in the list, with their steps. */
     suspend fun clearDone(listId: Long)

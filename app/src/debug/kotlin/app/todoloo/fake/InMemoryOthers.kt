@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -126,6 +127,10 @@ class RecordingReminderScheduler : ReminderScheduler {
     override fun cancel(taskId: Long) {
         cancelled += taskId
     }
+
+    override fun snoozedUntil(taskId: Long): Instant? = null
+
+    override fun snooze(task: Task, until: Instant) = Unit
 
     override suspend fun rescheduleAll() {
         rescheduleAllCalls++

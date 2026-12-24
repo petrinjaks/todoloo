@@ -24,6 +24,7 @@ import app.todoloo.fake.InMemorySettingsRepository
 import app.todoloo.fake.InMemoryStore
 import app.todoloo.fake.InMemoryTaskRepository
 import app.todoloo.fake.UnavailableBackupService
+import app.todoloo.ui.common.TaskUndo
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 import java.time.Clock
@@ -63,6 +64,7 @@ class ReminderTestEnv : AppContainer {
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val undo = TaskUndo(tasks, reminders)
 
     val alarmManager: AlarmManager = context.getSystemService(AlarmManager::class.java)
     val notificationManager: NotificationManager = context.getSystemService(NotificationManager::class.java)

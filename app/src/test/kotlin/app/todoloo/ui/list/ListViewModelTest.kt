@@ -129,8 +129,8 @@ class ListViewModelTest {
     fun `swiping moves a task to tomorrow, with or without a day, but not one already there`() = test {
         val vm = listVm(SampleData.HOME)
         val state = vm.state.value
-        assertEquals("Move to tomorrow", state.noDay.single().swipeLabel)
-        assertNull(state.scheduled.single { it.model.title == "Take the bins out" }.swipeLabel)
+        assertEquals("Move to tomorrow", state.noDay.single().moveLabel)
+        assertNull(state.scheduled.single { it.model.title == "Take the bins out" }.moveLabel)
 
         vm.moveToTomorrow(19L)
         vm.moveToTomorrow(12L)
@@ -149,6 +149,35 @@ class ListViewModelTest {
         val moved = tasks().single { it.id == 17L }
         assertEquals(saturday.plusDays(1), moved.day)
         assertEquals(RepeatLimit(saturday.plusDays(1), days = 3), moved.repeatLimit)
+    }
+
+    @Test
+    fun `a task without a day that was moved to tomorrow has no day again after undo`() = test {
+        val vm = listVm(SampleData.HOME)
+        val before = tasks().single { it.id == 19L }
+        vm.moveToTomorrow(19L)
+        assertEquals("Moved to tomorrow: Plan the spring trip", vm.undo.value?.message)
+        vm.undo()
+        assertEquals(before, tasks().single { it.id == 19L })
+        assertTrue(vm.state.value.noDay.any { it.model.id == 19L })
+    }
+
+    @Test
+    fun `deleting shows the undo bar on a list and on All, for open and finished tasks, and undo brings them back`() = test {
+        for (vm in listOf(listVm(SampleData.HOME), listVm(null))) {
+            for (id in listOf(19L, 15L)) {
+                val before = container.store.state.value
+                val task = tasks().single { it.id == id }
+                vm.delete(id)
+                assertEquals("Deleted: ${task.title}", vm.undo.value?.message)
+                assertFalse((vm.state.value.noDay + vm.state.value.done).any { it.model.id == id })
+
+                vm.undo()
+                assertNull(vm.undo.value)
+                assertEquals(before.tasks.toSet(), tasks().toSet())
+                assertTrue((vm.state.value.noDay + vm.state.value.done).any { it.model.id == id })
+            }
+        }
     }
 
     @Test

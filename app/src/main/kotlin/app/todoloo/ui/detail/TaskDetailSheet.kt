@@ -60,7 +60,6 @@ import app.todoloo.LocalAppContainer
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.ui.calendar.TaskCalendar
-import app.todoloo.ui.common.ConfirmContent
 import app.todoloo.ui.components.CheckSize
 import app.todoloo.ui.components.CheckTarget
 import app.todoloo.ui.components.Chip
@@ -118,25 +117,25 @@ fun TaskDetailRoute(
 }
 
 /** What the detail sheet shows in place of its fields for a moment. */
-enum class DetailMode { Fields, PickDay, PickTime, ConfirmDelete }
+enum class DetailMode { Fields, PickDay, PickTime }
 
 /**
  * The detail sheet: the title, editable in place;
  * Day (with "Add to calendar" when the task has one), Reminder, Repeats and List as chip
  * rows; the steps; the notes; and, fixed under them, "Delete task" and "Done". Every
  * change is saved as it is made; "Done", back and a tap outside close it.
- * The calendar, the time picker and the delete question replace the fields inside the
- * same sheet, and back returns from them to the fields.
+ * "Delete task" does not ask: the screen under the sheet shows the undo bar.
+ * The calendar and the time picker replace the fields inside the same sheet, and back
+ * returns from them to the fields.
  */
 @Composable
 fun TaskDetailSheet(
     state: TaskDetailUiState,
     actions: TaskDetailActions,
     onClose: () -> Unit,
-    initialMode: DetailMode = DetailMode.Fields,
     scrollState: ScrollState = rememberScrollState(),
 ) {
-    var mode by rememberSaveable(state.taskId) { mutableStateOf(initialMode) }
+    var mode by rememberSaveable(state.taskId) { mutableStateOf(DetailMode.Fields) }
     val focusManager = LocalFocusManager.current
 
     // Under the scrolling fields, so the keyboard never covers "Delete task" and "Done".
@@ -145,7 +144,7 @@ fun TaskDetailSheet(
             Chip(
                 "Delete task",
                 selected = false,
-                onClick = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
+                onClick = { actions.deleteTask(); onClose() },
                 surface = ChipSurface.Panel,
             )
             Chip("Done", selected = true, onClick = onClose, surface = ChipSurface.Panel)
@@ -182,16 +181,6 @@ fun TaskDetailSheet(
                     mode = DetailMode.Fields
                 },
                 onCancel = { mode = DetailMode.Fields },
-            )
-            DetailMode.ConfirmDelete -> ConfirmContent(
-                title = "Delete “${state.title}”?",
-                message = if (state.steps.isEmpty()) "It cannot be brought back." else "Its steps go with it. It cannot be brought back.",
-                confirmLabel = "Delete task",
-                onConfirm = {
-                    actions.deleteTask()
-                    onClose()
-                },
-                onDismiss = { mode = DetailMode.Fields },
             )
         }
     }

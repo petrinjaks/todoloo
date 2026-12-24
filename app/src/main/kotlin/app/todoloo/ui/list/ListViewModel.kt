@@ -7,9 +7,8 @@ import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.TaskList
 import app.todoloo.ui.common.NOTICE_MILLIS
 import app.todoloo.ui.common.TimedValue
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.common.Words
-import app.todoloo.ui.components.DialMotion
-import app.todoloo.ui.day.UndoUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddController
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -45,8 +44,11 @@ interface ListActions {
     fun undo()
     fun reopen(taskId: Long)
 
-    /** Swipe: the task goes to tomorrow, whether it had a day or not. */
+    /** Swipe right: the task goes to tomorrow, whether it had a day or not. */
     fun moveToTomorrow(taskId: Long)
+
+    /** Swipe left: the task is deleted, finished or not. */
+    fun delete(taskId: Long)
     fun toggleDone()
 
     /** Saves the list's name and its colour number; a blank name is ignored. */
@@ -114,10 +116,8 @@ class ListViewModel(
             }
         }.flowOn(background).stateIn(viewModelScope, WHILE_SHOWN, ListUiState.Loading)
 
-    private val _undo = TimedValue<UndoUi>(viewModelScope, DialMotion.UNDO_MILLIS)
-
     /** The undo bar, while it shows. */
-    val undo: StateFlow<UndoUi?> = _undo.value
+    val undo: StateFlow<UndoUi?> = container.undo.bar
 
     private val _notice = TimedValue<String>(viewModelScope, NOTICE_MILLIS)
 
@@ -164,13 +164,11 @@ class ListViewModel(
 
     override fun complete(taskId: Long, holdMillis: Long) {
         if (taskId in _finishing.value) return
-        val title = (state.value.noDay + state.value.scheduled).firstOrNull { it.model.id == taskId }?.model?.title
         _finishing.update { it + taskId }
         viewModelScope.launch {
             try {
                 if (holdMillis > 0) delay(holdMillis)
-                val completion = tasks.complete(taskId) ?: return@launch
-                _undo.show(UndoUi(if (title != null) "Finished: $title" else "Finished", completion))
+                container.undo.complete(taskId)
                 // Drawn finished until the row has left the open tasks, so it never flickers back.
                 withTimeoutOrNull(SETTLE_MILLIS) {
                     state.first { s -> (s.noDay + s.scheduled).none { it.model.id == taskId } }
@@ -181,11 +179,7 @@ class ListViewModel(
         }
     }
 
-    override fun undo() {
-        val current = undo.value ?: return
-        _undo.clear()
-        viewModelScope.launch { tasks.undoComplete(current.completion) }
-    }
+    override fun undo() = container.undo.undo()
 
     override fun reopen(taskId: Long) {
         viewModelScope.launch { tasks.reopen(taskId) }
@@ -193,10 +187,11 @@ class ListViewModel(
 
     override fun moveToTomorrow(taskId: Long) {
         val today = todayFlow.value
-        viewModelScope.launch {
-            val task = tasks.getTask(taskId) ?: return@launch
-            tasks.update(task.movedTo(today.plusDays(1), today))
-        }
+        viewModelScope.launch { container.undo.move(taskId, today.plusDays(1), today) }
+    }
+
+    override fun delete(taskId: Long) {
+        viewModelScope.launch { container.undo.delete(taskId) }
     }
 
     override fun toggleDone() {

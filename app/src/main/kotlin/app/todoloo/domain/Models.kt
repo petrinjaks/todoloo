@@ -63,6 +63,15 @@ data class Task(
     }
 
     /**
+     * Undoes [movedTo], which was called on [before]: this task on the day it had then, with the
+     * days of a limited repeat as they were. Anything else changed since the move is kept.
+     */
+    fun movedBackTo(before: Task): Task = copy(
+        day = before.day,
+        repeatLimit = repeatLimit?.let { it.copy(firstDay = before.repeatLimit?.firstDay ?: it.firstDay) },
+    )
+
+    /**
      * This task with the invariants applied: the title trimmed, the reminder and repeat
      * rule dropped when there is no day, and the repeat limit dropped unless the task
      * repeats daily. Throws [IllegalArgumentException] when the title is blank.

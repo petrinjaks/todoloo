@@ -42,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
 import app.todoloo.ui.calendar.TaskCalendar
 import app.todoloo.ui.common.ConfirmSheet
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.components.Chip
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.ColourKeys
@@ -61,7 +62,6 @@ import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.dialClickable
 import app.todoloo.ui.components.panelRowShape
 import app.todoloo.ui.components.rememberReduceMotion
-import app.todoloo.ui.day.UndoUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -349,6 +349,7 @@ private fun Sections(
                         onOpen = { onOpenTask(row.model.id) },
                         modifier = Modifier.clip(panelRowShape(first = i == 0, last = i == state.done.lastIndex)),
                         showDivider = i < state.done.lastIndex,
+                        onDelete = { actions.delete(row.model.id) },
                     )
                 }
                 if (state.canClearDone) {
@@ -382,8 +383,9 @@ private fun OpenPanel(
                     onOpen = { onOpenTask(row.model.id) },
                     showDivider = i < rows.lastIndex,
                     finishing = row.model.id in finishing,
-                    swipeLabel = row.swipeLabel,
-                    onSwipe = row.swipeLabel?.let { { actions.moveToTomorrow(row.model.id) } },
+                    moveLabel = row.moveLabel,
+                    onMove = { actions.moveToTomorrow(row.model.id) },
+                    onDelete = { actions.delete(row.model.id) },
                 )
             }
         }

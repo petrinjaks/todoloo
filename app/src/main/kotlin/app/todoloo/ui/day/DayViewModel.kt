@@ -14,14 +14,13 @@ import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRow
 import app.todoloo.ui.common.NOTICE_MILLIS
 import app.todoloo.ui.common.TimedValue
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.common.Words
-import app.todoloo.ui.components.DialMotion
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddController
 import app.todoloo.ui.quickadd.QuickAddUiState
 import app.todoloo.ui.quickadd.TimeOption
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,9 +55,13 @@ interface DayActions {
      */
     fun complete(taskId: Long, holdMillis: Long = 0L)
     fun undo()
-    fun dismissUndo()
     fun reopen(taskId: Long)
+
+    /** Swipe right: the task goes to a later day. */
     fun moveLater(taskId: Long)
+
+    /** Swipe left: the task is deleted, finished or not. */
+    fun delete(taskId: Long)
     fun setQuickAddText(text: String)
     fun chooseDayOption(option: DayOption)
     fun chooseTimeOption(option: TimeOption)
@@ -208,11 +211,8 @@ class DayViewModel(
             QuickAddUiState.build(quickAdd.draft.value, todayFlow.value, presets.value, lists = emptyList(), allowNoDay = false),
         )
 
-    private val _undo = MutableStateFlow<UndoUi?>(null)
-
-    /** The undo bar, while it shows. It goes away by itself after [DialMotion.UNDO_MILLIS]. */
-    val undo: StateFlow<UndoUi?> = _undo.asStateFlow()
-    private var undoTimer: Job? = null
+    /** The undo bar, while it shows. */
+    val undo: StateFlow<UndoUi?> = container.undo.bar
 
     private val _finishing = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -291,18 +291,11 @@ class DayViewModel(
 
     override fun complete(taskId: Long, holdMillis: Long) {
         if (taskId in _finishing.value) return
-        val title = state.value.open.firstOrNull { it.id == taskId }?.title
         _finishing.update { it + taskId }
         viewModelScope.launch {
             try {
                 if (holdMillis > 0) delay(holdMillis)
-                val completion = tasks.complete(taskId) ?: return@launch
-                _undo.value = UndoUi(if (title != null) "Finished: $title" else "Finished", completion)
-                undoTimer?.cancel()
-                undoTimer = launch {
-                    delay(DialMotion.UNDO_MILLIS)
-                    _undo.value = null
-                }
+                container.undo.complete(taskId)
                 // Drawn finished until the row has left the open tasks, so it never flickers back.
                 withTimeoutOrNull(SETTLE_MILLIS) { state.first { s -> s.open.none { it.id == taskId } } }
             } finally {
@@ -311,17 +304,7 @@ class DayViewModel(
         }
     }
 
-    override fun undo() {
-        val current = _undo.value ?: return
-        _undo.value = null
-        undoTimer?.cancel()
-        viewModelScope.launch { tasks.undoComplete(current.completion) }
-    }
-
-    override fun dismissUndo() {
-        _undo.value = null
-        undoTimer?.cancel()
-    }
+    override fun undo() = container.undo.undo()
 
     override fun reopen(taskId: Long) {
         viewModelScope.launch { tasks.reopen(taskId) }
@@ -331,10 +314,11 @@ class DayViewModel(
     override fun moveLater(taskId: Long) {
         val v = currentView()
         val target = DayRules.moveLaterTarget(v.day, v.today)
-        viewModelScope.launch {
-            val task = tasks.getTask(taskId) ?: return@launch
-            tasks.update(task.movedTo(target, v.today))
-        }
+        viewModelScope.launch { container.undo.move(taskId, target, v.today) }
+    }
+
+    override fun delete(taskId: Long) {
+        viewModelScope.launch { container.undo.delete(taskId) }
     }
 
     override fun setQuickAddText(text: String) = quickAdd.setText(text)
