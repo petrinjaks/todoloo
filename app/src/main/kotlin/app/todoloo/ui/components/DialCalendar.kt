@@ -149,8 +149,9 @@ private fun pageOf(day: LocalDate): Int = day.getLong(ChronoField.PROLEPTIC_MONT
 private fun monthOf(page: Int): LocalDate = LocalDate.of(page / 12, page % 12 + 1, 1)
 
 /**
- * How the Tab and arrow keys of a keyboard get into and out of the month in view. Left to
- * themselves they would go on to the days of the months beside it instead of to "Cancel".
+ * How the Tab key and the Up and Down keys of a keyboard get into and out of the month in
+ * view. Left to themselves they would go on to the days of the months beside it, instead of
+ * to "Cancel" or the month keys.
  */
 private class FocusStops {
     val nextMonth = FocusRequester()
@@ -218,7 +219,6 @@ private fun MonthDays(
         val last = first.with(TemporalAdjusters.lastDayOfMonth())
         var weekStart = first.with(TemporalAdjusters.previousOrSame(Formats.firstDayOfWeek))
         while (!weekStart.isAfter(last)) {
-            val isLastWeek = weekStart.plusWeeks(1).isAfter(last)
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0 until 7) {
                     val day = weekStart.plusDays(i.toLong())
@@ -238,7 +238,8 @@ private fun MonthDays(
                                     next = focusStops.cancel
                                     down = focusStops.cancel
                                 }
-                                isLastWeek -> Modifier.focusProperties { down = focusStops.cancel }
+                                day.plusWeeks(1).isAfter(last) -> Modifier.focusProperties { down = focusStops.cancel }
+                                day.minusWeeks(1).isBefore(first) -> Modifier.focusProperties { up = focusStops.nextMonth }
                                 else -> Modifier
                             },
                         )

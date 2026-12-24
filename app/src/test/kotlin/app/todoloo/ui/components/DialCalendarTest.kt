@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
+import app.todoloo.domain.Formats
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.ListColors
 import org.junit.After
@@ -156,18 +157,37 @@ class DialCalendarTest {
     }
 
     @Test
-    fun `the arrow keys go from the last week to Cancel and back, though the month before has a week more`() {
+    fun `Down and Up go by a week in the month in view, and past its ends to Cancel and the month keys`() {
         useKeyboard()
-        for (last in listOf("Monday 28 December", "Thursday 31 December")) {
-            focus(last)
-            assertEquals("Cancel", press(KeyEvent.KEYCODE_DPAD_DOWN))
-            assertEquals("Thursday 31 December", press(KeyEvent.KEYCODE_DPAD_UP))
+        // From four to six weeks, beside months with more and with fewer.
+        for (month in 0L until 6L) {
+            val first = LocalDate.of(2026, 12, 1).plusMonths(month)
+            val days = first.datesUntil(first.plusMonths(1)).toList()
+            for (key in MONTH_KEYS) {
+                focus(key)
+                val into = press(KeyEvent.KEYCODE_DPAD_DOWN)
+                assertTrue("Down from $key: $into", into in days.map(::spoken))
+            }
+            for (day in days) {
+                val below = day.plusWeeks(1)
+                focus(spoken(day))
+                assertEquals("Down from $day", if (below.month == day.month) spoken(below) else "Cancel", press(KeyEvent.KEYCODE_DPAD_DOWN))
+                val above = day.minusWeeks(1)
+                focus(spoken(day))
+                val up = press(KeyEvent.KEYCODE_DPAD_UP)
+                if (above.month == day.month) assertEquals("Up from $day", spoken(above), up) else assertTrue("Up from $day: $up", up in MONTH_KEYS)
+            }
+            focus("Cancel")
+            assertEquals(spoken(first.plusMonths(1).minusDays(1)), press(KeyEvent.KEYCODE_DPAD_UP))
+            tap("Next month")
+            settle()
         }
-        assertEquals("Thursday 24 December, open tasks in Boat", press(KeyEvent.KEYCODE_DPAD_UP))
-        focus("Next month")
-        assertEquals("Sunday 6 December", press(KeyEvent.KEYCODE_DPAD_DOWN))
-        assertNotNull(heading("December 2026"))
     }
+
+    /** What TalkBack reads for [day]. */
+    private fun spoken(day: LocalDate): String =
+        Formats.weekdayLong(day) + " " + Formats.dayMonthLong(day) +
+            (if (day == today) ", today" else "") + (marks[day]?.let { ", ${it.spoken}" } ?: "")
 
     /** Opens the calendar again as with a keyboard: only then do keys and days take the focus. */
     private fun useKeyboard() {
@@ -189,7 +209,8 @@ class DialCalendarTest {
     }
 
     private fun focus(spoken: String) {
-        assertTrue(day(spoken)!!.config[SemanticsActions.RequestFocus].action!!())
+        val node = nodes().first { (it.spoken() ?: it.text()) == spoken && !it.boundsInRoot.isEmpty }
+        assertTrue(node.config[SemanticsActions.RequestFocus].action!!())
         settle()
     }
 
@@ -299,5 +320,9 @@ class DialCalendarTest {
         this is RootForTest -> this
         this is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).findRoot() }
         else -> null
+    }
+
+    private companion object {
+        val MONTH_KEYS = listOf("Previous month", "Next month")
     }
 }
