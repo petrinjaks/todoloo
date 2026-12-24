@@ -98,8 +98,9 @@ fun TaskDetailRoute(
     LaunchedEffect(viewModel) {
         viewModel.reminderSet.collect { latestReminderChosen(it) }
     }
+    // A destroyed activity (a rotation, or one the system will restore) brings the sheet back.
     DisposableEffect(viewModel) {
-        onDispose { if (activity?.isChangingConfigurations != true) viewModel.sheetClosed() }
+        onDispose { if (activity?.isDestroyed != true) viewModel.sheetClosed() }
     }
     if (state.loaded && !state.missing) {
         TaskDetailSheet(state, viewModel, onClose)
@@ -127,14 +128,6 @@ fun TaskDetailSheet(
 ) {
     var mode by rememberSaveable(state.taskId) { mutableStateOf(initialMode) }
     val focusManager = LocalFocusManager.current
-    // Held here, so a step still being typed is there after a picker closes.
-    val newStep = key(state.taskId) { rememberTextFieldState() }
-
-    /** Closes the sheet; a step typed but not yet added is added, as everything else typed is saved. */
-    fun close() {
-        if (actions.addStep(newStep.text.toString())) newStep.clearText()
-        onClose()
-    }
 
     // Under the scrolling fields, so the keyboard never covers "Delete task" and "Done".
     val fieldsFooter: @Composable () -> Unit = {
@@ -145,12 +138,12 @@ fun TaskDetailSheet(
                 onClick = { focusManager.clearFocus(); mode = DetailMode.ConfirmDelete },
                 surface = ChipSurface.Panel,
             )
-            Chip("Done", selected = true, onClick = ::close, surface = ChipSurface.Panel)
+            Chip("Done", selected = true, onClick = onClose, surface = ChipSurface.Panel)
         }
     }
 
     DialSheet(
-        onDismiss = ::close,
+        onDismiss = onClose,
         // A picker scrolls on its own, so the fields are where they were when it closes.
         scrollState = if (mode == DetailMode.Fields) scrollState else key(mode) { rememberScrollState() },
         footer = fieldsFooter.takeIf { mode == DetailMode.Fields },
@@ -160,7 +153,6 @@ fun TaskDetailSheet(
             DetailMode.Fields -> Fields(
                 state = state,
                 actions = actions,
-                newStep = newStep,
                 onPickDay = { focusManager.clearFocus(); mode = DetailMode.PickDay },
                 onPickTime = { focusManager.clearFocus(); mode = DetailMode.PickTime },
             )
@@ -199,7 +191,6 @@ fun TaskDetailSheet(
 private fun Fields(
     state: TaskDetailUiState,
     actions: TaskDetailActions,
-    newStep: TextFieldState,
     onPickDay: () -> Unit,
     onPickTime: () -> Unit,
 ) {
@@ -264,7 +255,7 @@ private fun Fields(
             )
         }
     }
-    AddStepField(newStep, state.steps.size, actions::addStep)
+    AddStepField(state.taskId, state.steps.size, actions)
 
     SheetLabel("Notes")
     NotesField(state.taskId, state.notes, actions::setNotes)
@@ -367,9 +358,14 @@ private fun EditableStep(
 /**
  * "Add a step": the keyboard's action key adds it and stays open for the next one. Each
  * new step pushes the field down, so it is scrolled back into view while it has focus.
+ * What is typed is kept in [TaskDetailActions.newStep] until it is added.
  */
 @Composable
-private fun AddStepField(field: TextFieldState, stepCount: Int, onAdd: (String) -> Boolean) {
+private fun AddStepField(taskId: Long, stepCount: Int, actions: TaskDetailActions) {
+    val field = key(taskId) { rememberTextFieldState(actions.newStep) }
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.collect { actions.newStep = it }
+    }
     val inView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(stepCount) {
@@ -387,7 +383,7 @@ private fun AddStepField(field: TextFieldState, stepCount: Int, onAdd: (String) 
             style = DialType.Step,
             placeholder = "Add a step",
             description = "Add a step",
-            onDone = { if (onAdd(field.text.toString())) field.clearText() },
+            onDone = { if (actions.addStep(field.text.toString())) field.clearText() },
             modifier = Modifier.padding(start = 2.dp).onFocusChanged { focused = it.isFocused },
         )
     }
