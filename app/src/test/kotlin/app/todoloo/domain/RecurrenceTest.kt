@@ -184,7 +184,18 @@ class RecurrenceTest {
         assertEquals(from("2026-12-18"), run("2026-12-18", firstDay = "2026-12-18", to = "2026-12-20"))
         assertEquals(from("2026-12-19"), run("2026-12-20", firstDay = "2026-12-19", to = "2026-12-21"))
         // The first one was finished early, and the second is moved to before the first.
-        assertEquals(from("2026-12-20"), run("2026-12-30", firstDay = "2026-12-29", to = "2026-12-20"))
+        assertEquals(from("2026-12-19"), run("2026-12-30", firstDay = "2026-12-29", to = "2026-12-20"))
+    }
+
+    @Test
+    fun `an occurrence moved back to the first day and on again leaves the run no longer than before`() {
+        val today = d("2026-12-19")
+        // Today's is finished, and the second is moved to today, then away again.
+        val second = limited("2026-12-20", firstDay = "2026-12-19", days = 3)
+        val back = second.movedTo(today, today)
+        assertEquals("two on one day, so one day less", d("2026-12-20"), back.repeatLimit!!.lastDay)
+        assertEquals(back.repeatLimit, back.movedTo(d("2026-12-20"), today).repeatLimit)
+        assertEquals(back.repeatLimit, back.movedTo(d("2026-12-29"), today).repeatLimit)
     }
 
     @Test
