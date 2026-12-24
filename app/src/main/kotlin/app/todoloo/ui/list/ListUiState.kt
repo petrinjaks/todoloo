@@ -18,14 +18,19 @@ data class ListRowUi(
 
 /**
  * Everything a list screen draws, with every word and rule already applied. Built by
- * [build] from the list and its tasks.
+ * [build] from a list and its tasks, or by [buildAll] from every task.
  */
 data class ListUiState(
-    val listId: Long,
-    /** The list's name, the screen's title. */
+    /** The list's name, or "All": the screen's title. */
     val name: String,
-    /** The Inbox cannot be renamed or deleted, so it has no "Edit" key. */
-    val isInbox: Boolean,
+    /** Home's name, which says where the tasks of a deleted list go. */
+    val homeName: String,
+    /** Whether there is an "Edit" key: on every list, but not on All. */
+    val canEdit: Boolean,
+    /** Whether the list can be deleted: every list but Home. */
+    val canDelete: Boolean,
+    /** Whether "Clear done tasks" is offered: on a list, but not for all lists at once. */
+    val canClearDone: Boolean,
     /** "4 open"; empty when nothing is open. */
     val openCount: String,
     /** Unfinished tasks without a day, in the order they were added. */
@@ -48,10 +53,15 @@ data class ListUiState(
     companion object {
         const val MOVE_LABEL = "Move to tomorrow"
 
-        fun loading(listId: Long): ListUiState = ListUiState(
-            listId = listId,
+        /** The title of the All screen. */
+        const val ALL_NAME = "All"
+
+        val Loading = ListUiState(
             name = "",
-            isInbox = listId == TaskList.INBOX_ID,
+            homeName = "",
+            canEdit = false,
+            canDelete = false,
+            canClearDone = false,
             openCount = "",
             noDay = emptyList(),
             scheduled = emptyList(),
@@ -63,37 +73,51 @@ data class ListUiState(
             missing = false,
         )
 
-        fun build(list: TaskList?, rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean, listId: Long): ListUiState {
-            if (list == null) return loading(listId).copy(loaded = true, missing = true)
-            val sections = ListSections.of(rows)
-            val open = sections.noDay.size + sections.scheduled.size
-            return ListUiState(
-                listId = list.id,
+        /** The screen of the list [listId] out of [lists]; [ListUiState.missing] when it is not there. */
+        fun build(listId: Long, lists: List<TaskList>, rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean): ListUiState {
+            val list = lists.firstOrNull { it.id == listId } ?: return Loading.copy(loaded = true, missing = true)
+            return sections(rows, today, doneExpanded, showList = false).copy(
                 name = list.name,
-                isInbox = list.isInbox,
-                openCount = if (open == 0) "" else "$open open",
-                noDay = sections.noDay.map { openRow(it, today, showDay = false) },
-                scheduled = sections.scheduled.map { openRow(it, today, showDay = true) },
-                done = sections.done.map { ListRowUi(rowModel(it, today, showDay = false), swipeLabel = null) },
-                doneLabel = "Done · ${sections.done.size}",
-                doneExpanded = doneExpanded,
-                emptyLine = if (sections.done.isEmpty()) "Nothing in this list yet." else "Nothing open in this list.",
-                loaded = true,
-                missing = false,
+                homeName = lists.firstOrNull { it.isHome }?.name ?: TaskList.HOME_NAME,
+                canEdit = true,
+                canDelete = !list.isHome,
+                canClearDone = true,
+                emptyLine = if (rows.isEmpty()) "Nothing in this list yet." else "Nothing open in this list.",
             )
         }
 
-        private fun openRow(row: TaskRow, today: LocalDate, showDay: Boolean) = ListRowUi(
-            model = rowModel(row, today, showDay),
+        /** The All screen: every task, each row naming its list. */
+        fun buildAll(rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean): ListUiState =
+            sections(rows, today, doneExpanded, showList = true).copy(
+                name = ALL_NAME,
+                emptyLine = if (rows.isEmpty()) "No tasks yet." else "Nothing open.",
+            )
+
+        private fun sections(rows: List<TaskRow>, today: LocalDate, doneExpanded: Boolean, showList: Boolean): ListUiState {
+            val sections = ListSections.of(rows)
+            val open = sections.noDay.size + sections.scheduled.size
+            return Loading.copy(
+                openCount = if (open == 0) "" else "$open open",
+                noDay = sections.noDay.map { openRow(it, today, showDay = false, showList) },
+                scheduled = sections.scheduled.map { openRow(it, today, showDay = true, showList) },
+                done = sections.done.map { ListRowUi(rowModel(it, today, showDay = false, showList), swipeLabel = null) },
+                doneLabel = "Done · ${sections.done.size}",
+                doneExpanded = doneExpanded,
+                loaded = true,
+            )
+        }
+
+        private fun openRow(row: TaskRow, today: LocalDate, showDay: Boolean, showList: Boolean) = ListRowUi(
+            model = rowModel(row, today, showDay, showList),
             swipeLabel = MOVE_LABEL.takeUnless { row.task.day == today.plusDays(1) },
         )
 
         /**
-         * One row on a list screen: as on a day screen, but without the list's own name,
+         * One row on a list screen: as on a day screen, but naming its list only on All,
          * with the task's day on scheduled rows, and with the reminder dot only while the
          * task's day has not passed (a carried-over reminder does not fire again).
          */
-        fun rowModel(row: TaskRow, today: LocalDate, showDay: Boolean): TaskRowModel {
+        fun rowModel(row: TaskRow, today: LocalDate, showDay: Boolean, showList: Boolean): TaskRowModel {
             val task = row.task
             val day = task.day
             return TaskRowModel(
@@ -102,6 +126,7 @@ data class ListUiState(
                 done = task.isDone,
                 repeatLabel = task.repeatRule?.shortLabel,
                 stepsLabel = if (row.stepsTotal > 0) "${row.stepsDone} of ${row.stepsTotal}" else null,
+                listName = row.listName.takeIf { showList },
                 dayLabel = if (showDay && day != null) Formats.relativeDay(day, today) else null,
                 time = task.reminderTime?.let(Formats::time),
                 reminderLive = day != null && !day.isBefore(today) && DayRules.reminderIsLive(task, day),

@@ -44,8 +44,8 @@ data class TaskDetailUiState(
     val repeatChips: List<SheetChip<RepeatKind>>,
     /** "Every 3 days" with its stepper, while that choice is made; otherwise null. */
     val everyDays: Int?,
-    /** One chip per list. */
-    val listChips: List<SheetChip<Long>>,
+    /** One chip per list, then "No list" (null). */
+    val listChips: List<SheetChip<Long?>>,
     val steps: List<StepUi>,
     /** The task's day, for the calendar's selection. */
     val day: LocalDate?,
@@ -116,7 +116,8 @@ data class TaskDetailUiState(
                 timeChips = timeChips,
                 repeatChips = repeatChips,
                 everyDays = (task.repeatRule as? RepeatRule.EveryNDays)?.days,
-                listChips = lists.map { SheetChip(it.name, it.id == task.listId, it.id) },
+                listChips = lists.map { SheetChip<Long?>(it.name, it.id == task.listId, it.id) } +
+                    SheetChip<Long?>("No list", task.listId == null, null),
                 steps = detail.steps.map { StepUi(it.id, it.title, it.done) },
                 day = day,
                 time = time,

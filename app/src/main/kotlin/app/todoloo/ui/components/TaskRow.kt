@@ -59,7 +59,7 @@ data class TaskRowModel(
     val repeatLabel: String? = null,
     /** "2 of 4" */
     val stepsLabel: String? = null,
-    /** The list name; null for the Inbox. */
+    /** The list name; null when the task is in no list, or where the screen already names it. */
     val listName: String? = null,
     /** "Mon 21": the task's day, on a list screen's Scheduled section. Null on day screens. */
     val dayLabel: String? = null,

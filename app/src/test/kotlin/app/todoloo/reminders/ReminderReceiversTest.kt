@@ -109,8 +109,8 @@ class ReminderReceiversTest {
     }
 
     @Test
-    fun `an Inbox task's notification shows only the time`() = runTest {
-        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 30)))
+    fun `the notification of a task in no list shows only the time`() = runTest {
+        val id = env.tasks.add(NewTask("Dentist", listId = null, day = TODAY, reminderTime = LocalTime.of(9, 30)))
 
         fireOnlyAlarm()
 

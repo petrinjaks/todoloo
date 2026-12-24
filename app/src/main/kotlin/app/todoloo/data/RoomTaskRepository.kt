@@ -12,8 +12,10 @@ import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.time.Instant
@@ -62,7 +64,16 @@ class RoomTaskRepository(
     }
 
     override fun observeList(listId: Long): Flow<List<TaskRow>> =
-        tasks.observeList(listId).map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        tasks.observeList(listId).toRows()
+
+    override fun observeAll(): Flow<List<TaskRow>> =
+        tasks.observeAll().toRows()
+
+    /** Off the main thread: these hold every finished task too, which can be many. */
+    private fun Flow<List<TaskRowEntity>>.toRows(): Flow<List<TaskRow>> =
+        map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun observeOpenCount(): Flow<Int> = tasks.observeOpenCount().distinctUntilChanged()
 
     override fun observeTask(taskId: Long): Flow<TaskDetail?> =
         tasks.observeWithSteps(taskId).map { it?.toDomain() }.distinctUntilChanged()
@@ -75,7 +86,7 @@ class RoomTaskRepository(
         val created = db.withTransaction {
             val task = Task(
                 title = draft.title,
-                listId = existingListOrInbox(draft.listId),
+                listId = existingListOrHome(draft.listId),
                 day = draft.day,
                 reminderTime = draft.reminderTime,
                 createdAt = now(),
@@ -90,7 +101,7 @@ class RoomTaskRepository(
         val saved = db.withTransaction {
             val stored = tasks.get(task.id) ?: return@withTransaction null
             val next = task.copy(
-                listId = existingListOrInbox(task.listId),
+                listId = existingListOrHome(task.listId),
                 createdAt = Instant.ofEpochMilli(stored.createdAt),
                 completedAt = stored.completedAt?.let(Instant::ofEpochMilli),
             ).normalised()
@@ -130,10 +141,18 @@ class RoomTaskRepository(
 
         val draft = task.copy(id = 0, day = nextDay, createdAt = now, completedAt = null)
         val created = draft.copy(id = tasks.insert(TaskEntity.from(draft)))
-        steps.insertAll(
-            steps.forTask(task.id).map { it.copy(id = 0, taskId = created.id, done = false) },
-        )
+        copySteps(fromTaskId = task.id, toTaskId = created.id)
         return created
+    }
+
+    /** Copies all steps, set to not done, keeping which step is under which. */
+    private suspend fun copySteps(fromTaskId: Long, toTaskId: Long) {
+        val (top, nested) = steps.forTask(fromTaskId).partition { it.parentId == null }
+        val copyIds = steps.insertAll(top.map { it.copy(id = 0, taskId = toTaskId, done = false) })
+        val copyOf = top.map { it.id }.zip(copyIds).toMap()
+        steps.insertAll(
+            nested.map { it.copy(id = 0, taskId = toTaskId, done = false, parentId = copyOf.getValue(it.parentId!!)) },
+        )
     }
 
     override suspend fun undoComplete(completion: Completion) {
@@ -172,7 +191,7 @@ class RoomTaskRepository(
         return db.withTransaction {
             require(tasks.get(taskId) != null) { "There is no task $taskId" }
             val position = (steps.maxPosition(taskId) ?: -1) + 1
-            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position))
+            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position, parentId = null))
         }
     }
 
@@ -186,7 +205,7 @@ class RoomTaskRepository(
         steps.delete(stepId)
     }
 
-    /** [listId] when that list exists, otherwise the Inbox, so a task never points at nothing. */
-    private suspend fun existingListOrInbox(listId: Long): Long =
-        if (lists.exists(listId)) listId else TaskList.INBOX_ID
+    /** No list stays no list; a list that does not exist becomes Home, so a task never points at nothing. */
+    private suspend fun existingListOrHome(listId: Long?): Long? =
+        if (listId == null || lists.exists(listId)) listId else TaskList.HOME_ID
 }

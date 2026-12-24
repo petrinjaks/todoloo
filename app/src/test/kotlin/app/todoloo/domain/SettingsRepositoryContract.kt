@@ -35,6 +35,24 @@ abstract class SettingsRepositoryContract : RepositoryContract() {
     }
 
     @Test
+    fun `finished tasks are kept 90 days until changed`() = runTest {
+        assertEquals(DeleteFinishedAfter.DAYS_90, settings.observeDeleteFinishedAfter().now())
+        for (choice in DeleteFinishedAfter.entries) {
+            settings.setDeleteFinishedAfter(choice)
+            assertEquals(choice, settings.observeDeleteFinishedAfter().now())
+        }
+    }
+
+    @Test
+    fun `the finish sound is on until switched off`() = runTest {
+        assertEquals(true, settings.observeFinishSound().now())
+        settings.setFinishSound(false)
+        assertEquals(false, settings.observeFinishSound().now())
+        settings.setFinishSound(true)
+        assertEquals(true, settings.observeFinishSound().now())
+    }
+
+    @Test
     fun `preset times update live`() = runTest {
         assertUpdates(
             settings.observePresetTimes(),

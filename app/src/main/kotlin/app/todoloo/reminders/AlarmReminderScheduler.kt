@@ -151,9 +151,9 @@ class AlarmReminderScheduler(
         sync(task)
     }
 
-    /** The name to show for the task's list, or null for the Inbox. */
+    /** The name of the task's list, or null when it is in no list. */
     private suspend fun listNameOf(task: Task): String? =
-        lists().getLists().firstOrNull { it.id == task.listId }?.takeUnless { it.isInbox }?.name
+        lists().getLists().firstOrNull { it.id == task.listId }?.name
 
     private fun clear(taskId: Long) {
         cancelAlarm(taskId)

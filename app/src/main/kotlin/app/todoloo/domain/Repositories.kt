@@ -36,6 +36,12 @@ interface TaskRepository {
     /** Every task in the list, finished or not, in no particular order. See [ListSections.of]. */
     fun observeList(listId: Long): Flow<List<TaskRow>>
 
+    /** Every task, with and without a list, finished or not, in no particular order. */
+    fun observeAll(): Flow<List<TaskRow>>
+
+    /** How many tasks are unfinished, with and without a list. */
+    fun observeOpenCount(): Flow<Int>
+
     /** The task with its steps in position order, or null once it no longer exists. */
     fun observeTask(taskId: Long): Flow<TaskDetail?>
 
@@ -46,13 +52,14 @@ interface TaskRepository {
 
     /**
      * Creates a task and returns its id. The title is trimmed; a blank title throws
-     * [IllegalArgumentException]. A reminder time without a day is dropped.
+     * [IllegalArgumentException]. A reminder time without a day is dropped. A list that
+     * does not exist becomes Home; no list stays no list.
      */
     suspend fun add(draft: NewTask): Long
 
     /**
-     * Saves the title, notes, list, day, reminder time and repeat rule of an existing
-     * task, applying the invariants on [Task]. `createdAt` and `completedAt` in [task]
+     * Saves every field of an existing task, applying the invariants on [Task] and
+     * replacing a list that does not exist with Home. `createdAt` and `completedAt` in [task]
      * are ignored: the stored values are kept. Unknown ids are ignored.
      */
     suspend fun update(task: Task)
@@ -91,26 +98,42 @@ interface TaskRepository {
     suspend fun deleteStep(stepId: Long)
 }
 
-/** The Inbox and the owner's lists. */
+/** Home and the owner's other lists. */
 interface ListRepository {
 
-    /** Inbox first, then the other lists by position. */
+    /** Home first, then the other lists by position. */
     fun observeLists(): Flow<List<ListSummary>>
 
     /** Same order as [observeLists]. */
     suspend fun getLists(): List<TaskList>
 
-    /** Creates a list at the end and returns its id. The name is trimmed; blank throws. */
+    /** Creates a list at the end, with [TaskList.nextColour], and returns its id. The name is trimmed; blank throws. */
     suspend fun create(name: String): Long
 
-    /** Renames a list. The name is trimmed; blank throws. The Inbox cannot be renamed. */
+    /** Renames a list. The name is trimmed; blank throws. */
     suspend fun rename(listId: Long, name: String)
 
     /**
-     * Deletes a list after moving all of its tasks, finished or not, to the Inbox.
-     * Throws [IllegalArgumentException] for the Inbox.
+     * Deletes a list after moving all of its tasks, finished or not, to Home.
+     * Throws [IllegalArgumentException] for Home.
      */
     suspend fun delete(listId: Long)
+}
+
+/** How long a finished task is kept before it may be deleted. [code] is its text in storage and backups. */
+enum class DeleteFinishedAfter(val code: String) {
+    DAYS_30("30_DAYS"),
+    DAYS_90("90_DAYS"),
+    YEAR_1("1_YEAR"),
+    NEVER("NEVER"),
+    ;
+
+    companion object {
+        val DEFAULT = DAYS_90
+
+        /** Null for text that is not a [code]. */
+        fun fromCode(code: String): DeleteFinishedAfter? = entries.firstOrNull { it.code == code }
+    }
 }
 
 /** The few settings the app has. */
@@ -121,6 +144,16 @@ interface SettingsRepository {
 
     /** Changes one preset. [index] is 0, 1 or 2. */
     suspend fun setPresetTime(index: Int, time: LocalTime)
+
+    /** [DeleteFinishedAfter.DEFAULT] until changed. Stored only; nothing is deleted by it yet. */
+    fun observeDeleteFinishedAfter(): Flow<DeleteFinishedAfter>
+
+    suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter)
+
+    /** Whether finishing a task makes a sound: on until changed. Stored only; there is no sound yet. */
+    fun observeFinishSound(): Flow<Boolean>
+
+    suspend fun setFinishSound(on: Boolean)
 
     companion object {
         val DEFAULT_PRESET_TIMES: List<LocalTime> = listOf(

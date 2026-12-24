@@ -84,7 +84,7 @@ data class DayUiState(
                 carriedTag = DayRules.carriedFrom(task, shownDay, today)?.let { DayRules.carriedLabel(it, today) },
                 repeatLabel = task.repeatRule?.shortLabel,
                 stepsLabel = if (row.stepsTotal > 0) "${row.stepsDone} of ${row.stepsTotal}" else null,
-                listName = row.listName.takeUnless { row.listIsInbox },
+                listName = row.listName,
                 time = task.reminderTime?.let(Formats::time),
                 reminderLive = DayRules.reminderIsLive(task, shownDay),
             )

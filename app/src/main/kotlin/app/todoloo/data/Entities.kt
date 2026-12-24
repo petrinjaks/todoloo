@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
 import app.todoloo.domain.Task
@@ -27,26 +28,27 @@ import java.time.LocalTime
  * so the database holds no type converters.
  */
 
-/** One row of the `lists` table. The Inbox is the row with [TaskList.INBOX_ID]. */
+/** One row of the `lists` table. Home is the row with [TaskList.HOME_ID]. */
 @Entity(tableName = "lists")
 data class ListEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val position: Int,
-    val isInbox: Boolean,
+    /** [TaskList.colour] */
+    val colour: Int,
 ) {
-    fun toDomain(): TaskList = TaskList(id = id, name = name, position = position, isInbox = isInbox)
+    fun toDomain(): TaskList = TaskList(id = id, name = name, position = position, colour = colour)
 
     companion object {
         fun from(list: TaskList): ListEntity =
-            ListEntity(id = list.id, name = list.name, position = list.position, isInbox = list.isInbox)
+            ListEntity(id = list.id, name = list.name, position = list.position, colour = list.colour)
     }
 }
 
 /**
- * One row of the `tasks` table. A task belongs to a list; the list cannot be deleted while
- * tasks point at it, which is why [app.todoloo.domain.ListRepository.delete] moves them to
- * the Inbox first.
+ * One row of the `tasks` table. A task belongs to a list or to none; a list cannot be
+ * deleted while tasks point at it, which is why [app.todoloo.domain.ListRepository.delete]
+ * moves them to Home first.
  */
 @Entity(
     tableName = "tasks",
@@ -64,13 +66,20 @@ data class TaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val notes: String,
-    val listId: Long,
+    /** Null when the task is in no list. */
+    val listId: Long?,
     /** Epoch day, or null when the task has no day. */
     val day: Long?,
     /** Second of the day, or null for no reminder. */
     val reminderSecond: Int?,
     /** [RepeatRule.encode] text, or null for "never". */
     val repeatRule: String?,
+    /** [RepeatLimit.firstDay] as an epoch day; null, with [repeatDays], when there is no limit. */
+    val repeatFirstDay: Long?,
+    /** [RepeatLimit.days] */
+    val repeatDays: Int?,
+    /** [Task.position] */
+    val position: Int?,
     /** Epoch milliseconds. */
     val createdAt: Long,
     /** Epoch milliseconds, or null while the task is unfinished. */
@@ -84,6 +93,12 @@ data class TaskEntity(
         day = day?.let(LocalDate::ofEpochDay),
         reminderTime = reminderSecond?.let { LocalTime.ofSecondOfDay(it.toLong()) },
         repeatRule = RepeatRule.decode(repeatRule),
+        repeatLimit = if (repeatFirstDay != null && repeatDays != null) {
+            RepeatLimit(LocalDate.ofEpochDay(repeatFirstDay), repeatDays)
+        } else {
+            null
+        },
+        position = position,
         createdAt = Instant.ofEpochMilli(createdAt),
         completedAt = completedAt?.let(Instant::ofEpochMilli),
     )
@@ -97,13 +112,16 @@ data class TaskEntity(
             day = task.day?.toEpochDay(),
             reminderSecond = task.reminderTime?.toSecondOfDay(),
             repeatRule = task.repeatRule?.encode(),
+            repeatFirstDay = task.repeatLimit?.firstDay?.toEpochDay(),
+            repeatDays = task.repeatLimit?.days,
+            position = task.position,
             createdAt = task.createdAt.toEpochMilli(),
             completedAt = task.completedAt?.toEpochMilli(),
         )
     }
 }
 
-/** One row of the `steps` table. Deleting a task deletes its steps. */
+/** One row of the `steps` table. Deleting a task deletes its steps, and deleting a step deletes the steps under it. */
 @Entity(
     tableName = "steps",
     foreignKeys = [
@@ -113,8 +131,14 @@ data class TaskEntity(
             childColumns = ["taskId"],
             onDelete = ForeignKey.CASCADE,
         ),
+        ForeignKey(
+            entity = StepEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["parentId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
     ],
-    indices = [Index("taskId")],
+    indices = [Index("taskId"), Index("parentId")],
 )
 data class StepEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -122,12 +146,21 @@ data class StepEntity(
     val title: String,
     val done: Boolean,
     val position: Int,
+    /** [Step.parentId] */
+    val parentId: Long?,
 ) {
-    fun toDomain(): Step = Step(id = id, taskId = taskId, title = title, done = done, position = position)
+    fun toDomain(): Step =
+        Step(id = id, taskId = taskId, title = title, done = done, position = position, parentId = parentId)
 
     companion object {
-        fun from(step: Step): StepEntity =
-            StepEntity(id = step.id, taskId = step.taskId, title = step.title, done = step.done, position = step.position)
+        fun from(step: Step): StepEntity = StepEntity(
+            id = step.id,
+            taskId = step.taskId,
+            title = step.title,
+            done = step.done,
+            position = step.position,
+            parentId = step.parentId,
+        )
     }
 }
 
@@ -142,20 +175,24 @@ data class SettingEntity(
 object SettingKeys {
     /** The preset reminder time at [index] (0, 1 or 2), stored as [LocalTime.toString] text. */
     fun presetTime(index: Int): String = "preset_time_$index"
+
+    /** [app.todoloo.domain.DeleteFinishedAfter.code] text. */
+    const val DELETE_FINISHED_AFTER = "delete_finished_after"
+
+    /** "true" or "false". */
+    const val FINISH_SOUND = "finish_sound"
 }
 
 /** A task joined with what its row shows: the list's name and the step counts. */
 data class TaskRowEntity(
     @Embedded val task: TaskEntity,
     @ColumnInfo(name = "listName") val listName: String?,
-    @ColumnInfo(name = "listIsInbox") val listIsInbox: Boolean?,
     @ColumnInfo(name = "stepsDone") val stepsDone: Int,
     @ColumnInfo(name = "stepsTotal") val stepsTotal: Int,
 ) {
     fun toDomain(): TaskRow = TaskRow(
         task = task.toDomain(),
-        listName = listName ?: TaskList.INBOX_NAME,
-        listIsInbox = listIsInbox ?: true,
+        listName = listName,
         stepsDone = stepsDone,
         stepsTotal = stepsTotal,
     )

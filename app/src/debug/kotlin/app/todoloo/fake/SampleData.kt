@@ -15,9 +15,9 @@ object SampleData {
     /** The Saturday the sample data is set on. */
     val REFERENCE_DAY: LocalDate = LocalDate.of(2026, 12, 19)
 
+    const val HOME = TaskList.HOME_ID
     const val WORK = 2L
-    const val HOME = 3L
-    const val ADMIN = 4L
+    const val ADMIN = 3L
 
     /** Id of "Renew passport", the task the detail sheet preview shows. */
     const val RENEW_PASSPORT = 14L
@@ -28,10 +28,9 @@ object SampleData {
         fun created(n: Long): Instant = base.plusSeconds(60 * n)
 
         val lists = listOf(
-            TaskList(TaskList.INBOX_ID, TaskList.INBOX_NAME, position = 0, isInbox = true),
-            TaskList(WORK, "Work", position = 1),
-            TaskList(HOME, "Home", position = 2),
-            TaskList(ADMIN, "Admin", position = 3),
+            TaskList(HOME, TaskList.HOME_NAME, position = 0, colour = 0),
+            TaskList(WORK, "Work", position = 1, colour = 1),
+            TaskList(ADMIN, "Admin", position = 2, colour = 2),
         )
 
         val tasks = listOf(
@@ -44,15 +43,15 @@ object SampleData {
                 day = today, createdAt = created(5),
             ),
             Task(
-                15, "Book car service", listId = TaskList.INBOX_ID, day = today, createdAt = created(6),
+                15, "Book car service", listId = HOME, day = today, createdAt = created(6),
                 completedAt = today.atTime(9, 30).atZone(zone).toInstant(),
             ),
             Task(16, "Order printer paper", listId = WORK, day = today.plusDays(1), reminderTime = LocalTime.of(7, 0), createdAt = created(7)),
             Task(17, "Take the bins out", listId = HOME, day = today.plusDays(1), createdAt = created(8)),
-            Task(18, "Dentist check-up", listId = TaskList.INBOX_ID, day = today.plusDays(3), reminderTime = LocalTime.of(14, 55), createdAt = created(9)),
+            Task(18, "Dentist check-up", listId = HOME, day = today.plusDays(3), reminderTime = LocalTime.of(14, 55), createdAt = created(9)),
             Task(19, "Plan the spring trip", listId = HOME, createdAt = created(10)),
             Task(20, "Read the contract draft", listId = WORK, createdAt = created(11)),
-            Task(21, "Find the bike pump", listId = TaskList.INBOX_ID, createdAt = created(12)),
+            Task(21, "Find the bike pump", listId = null, createdAt = created(12)),
         )
 
         val steps = listOf(

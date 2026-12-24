@@ -15,7 +15,6 @@ import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.SettingsRepository
-import app.todoloo.domain.TaskList
 import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
@@ -61,20 +60,20 @@ private fun Dial(container: InMemoryAppContainer, content: @Composable () -> Uni
     }
 }
 
-/** The Lists screen: Inbox first, then the owner's lists with their open counts. */
+/** The Lists screen: All, then Home, then the owner's lists with their open counts. */
 @Preview(name = "Lists", widthDp = 360, heightDp = 720)
 @Composable
 fun ListsPreview() {
     val container = remember { InMemoryAppContainer.preview() }
-    val state = remember { runBlocking { ListsUiState.build(container.lists.observeLists().first()) } }
+    val state = remember { runBlocking { ListsUiState.build(container.lists.observeLists().first(), container.tasks.observeOpenCount().first()) } }
     Dial(container) {
-        ListsScreen(state, newListName = "", actions = NoListsActions, onBack = {}, onOpenList = {}, onOpenSettings = {})
+        ListsScreen(state, newListName = "", actions = NoListsActions, onBack = {}, onOpenAll = {}, onOpenList = {}, onOpenSettings = {})
     }
 }
 
 @Composable
 private fun ListPreview(
-    listId: Long,
+    listId: Long?,
     doneExpanded: Boolean = false,
     overlay: ListOverlay? = null,
     draft: QuickAddDraft = QuickAddDraft(),
@@ -85,8 +84,13 @@ private fun ListPreview(
     val state = remember {
         runBlocking {
             prepare(container)
-            val list = container.lists.getLists().firstOrNull { it.id == listId }
-            ListUiState.build(list, container.tasks.observeList(listId).first(), reference, doneExpanded, listId)
+            if (listId == null) {
+                ListUiState.buildAll(container.tasks.observeAll().first(), reference, doneExpanded)
+            } else {
+                ListUiState.build(
+                    listId, container.lists.getLists(), container.tasks.observeList(listId).first(), reference, doneExpanded,
+                )
+            }
         }
     }
     val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
@@ -143,10 +147,15 @@ fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
 @Composable
 fun ListDeletePreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.ConfirmDelete)
 
-/** The Inbox: no "Edit" key, since it cannot be renamed or deleted. */
-@Preview(name = "Inbox", widthDp = 360, heightDp = 720)
+/** "Edit" on Home: it can be renamed, but there is no "Delete list". */
+@Preview(name = "Home, edit", widthDp = 360, heightDp = 720)
 @Composable
-fun InboxPreview() = ListPreview(TaskList.INBOX_ID)
+fun HomeEditPreview() = ListPreview(SampleData.HOME, overlay = ListOverlay.Edit)
+
+/** All: every task with its list's name, and no "Edit" key. */
+@Preview(name = "All", widthDp = 360, heightDp = 720)
+@Composable
+fun AllPreview() = ListPreview(listId = null, doneExpanded = true, prepare = ::fillHome)
 
 @Composable
 private fun DetailPreview(
@@ -240,7 +249,7 @@ private val allWell = ReminderStatus(notificationsAllowed = true, exactAlarmsAll
 /** Settings with everything in order, just after an export. */
 @Preview(name = "Settings", widthDp = 360, heightDp = 720)
 @Composable
-fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 4 lists, 12 tasks and 4 steps."))
+fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 3 lists, 12 tasks and 4 steps."))
 
 /** Settings when notifications are off and the phone restricts the app. */
 @Preview(name = "Settings, problem", widthDp = 360, heightDp = 720)
@@ -285,7 +294,7 @@ private object NoDetailActions : TaskDetailActions {
     override fun pickTime(time: LocalTime) = Unit
     override fun chooseRepeat(kind: RepeatKind) = Unit
     override fun setEveryDays(days: Int) = Unit
-    override fun chooseList(listId: Long) = Unit
+    override fun chooseList(listId: Long?) = Unit
     override fun setNotes(notes: String) = Unit
     override fun toggleStep(stepId: Long) = Unit
     override fun renameStep(stepId: Long, title: String) = Unit
