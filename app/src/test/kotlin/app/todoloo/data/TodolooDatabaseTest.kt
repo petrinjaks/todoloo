@@ -1,5 +1,6 @@
 package app.todoloo.data
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.todoloo.domain.NewTask
@@ -14,12 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 
+/**
+ * With a plain [Application]: [app.todoloo.TodolooApp] opens the same database file in the
+ * background when it starts, at a moment these tests cannot know.
+ */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class TodolooDatabaseTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
@@ -46,15 +53,15 @@ class TodolooDatabaseTest {
         assertEquals("Keep me", detail.task.title)
         assertEquals(LocalTime.of(14, 55), detail.task.reminderTime)
         assertEquals(listOf("And my step"), detail.steps.map { it.title })
-        assertEquals(listOf(TaskList.INBOX_ID), second.lists.getLists().map { it.id })
+        assertEquals(listOf(TaskList.HOME_ID), second.lists.getLists().map { it.id })
         second.database.close()
     }
 
     @Test
-    fun `the Inbox exists from the first query`() = runBlocking {
+    fun `Home exists from the first query`() = runBlocking {
         val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
-        val inbox = data.database.lists().all().single()
-        assertEquals(TaskList(TaskList.INBOX_ID, TaskList.INBOX_NAME, position = 0, isInbox = true), inbox.toDomain())
+        val home = data.database.lists().all().single()
+        assertEquals(TaskList(TaskList.HOME_ID, "Home", position = 0, colour = 0), home.toDomain())
         data.database.close()
     }
 
@@ -71,10 +78,12 @@ class TodolooDatabaseTest {
     }
 
     @Test
-    fun `the version 1 schema is exported for future migrations`() {
-        val schema = File("schemas/${TodolooDatabase::class.java.name}/1.json")
-        assertTrue("missing ${schema.absoluteFile}", schema.exists())
-        val text = schema.readText()
-        listOf("\"tasks\"", "\"steps\"", "\"lists\"", "\"settings\"").forEach { assertTrue(it, text.contains(it)) }
+    fun `the schema of every version is exported for migrations`() {
+        for (version in 1..2) {
+            val schema = File("schemas/${TodolooDatabase::class.java.name}/$version.json")
+            assertTrue("missing ${schema.absoluteFile}", schema.exists())
+            val text = schema.readText()
+            listOf("\"tasks\"", "\"steps\"", "\"lists\"", "\"settings\"").forEach { assertTrue(it, text.contains(it)) }
+        }
     }
 }

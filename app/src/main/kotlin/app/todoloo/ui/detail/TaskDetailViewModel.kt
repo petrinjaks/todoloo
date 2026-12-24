@@ -45,7 +45,9 @@ interface TaskDetailActions {
 
     /** The N of "Every N days". */
     fun setEveryDays(days: Int)
-    fun chooseList(listId: Long)
+
+    /** Moves the task to a list, or to none with null. */
+    fun chooseList(listId: Long?)
     fun setNotes(notes: String)
     fun toggleStep(stepId: Long)
 
@@ -220,7 +222,7 @@ class TaskDetailViewModel(
         }
     }
 
-    override fun chooseList(listId: Long) = edit { it.copy(listId = listId) }
+    override fun chooseList(listId: Long?) = edit { it.copy(listId = listId) }
 
     override fun setNotes(notes: String) = edit { it.copy(notes = notes) }
 

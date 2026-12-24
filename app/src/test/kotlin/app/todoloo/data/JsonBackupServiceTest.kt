@@ -3,11 +3,12 @@ package app.todoloo.data
 import androidx.test.core.app.ApplicationProvider
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatKind
+import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
-import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
@@ -47,26 +48,12 @@ class JsonBackupServiceTest {
         opened.forEach { it.database.close() }
     }
 
-    /** Everything a backup must carry, read straight from the tables. */
-    private data class Snapshot(
-        val lists: List<TaskList>,
-        val tasks: List<Task>,
-        val steps: List<Step>,
-        val presets: List<LocalTime>,
-    )
-
-    private suspend fun DataModule.snapshot() = Snapshot(
-        lists = database.lists().all().map { it.toDomain() },
-        tasks = database.tasks().all().map { it.toDomain() }.sortedBy { it.id },
-        steps = database.steps().all().map { it.toDomain() }.sortedBy { it.id },
-        presets = settings.observePresetTimes().first(),
-    )
-
-    /** Lists, tasks in every state, every repeat rule, steps, notes and changed presets. */
+    /** Lists, tasks in every state, every repeat rule, steps on both levels, notes and changed settings. */
     private suspend fun DataModule.fill() {
         val work = lists.create("Work")
-        val home = lists.create("Home")
-        lists.rename(home, "Home and garden")
+        val home = lists.create("Garden")
+        lists.rename(home, "House and garden")
+        lists.rename(TaskList.HOME_ID, "Family")
         val gone = lists.create("Gone")
         lists.delete(gone)
 
@@ -101,6 +88,26 @@ class JsonBackupServiceTest {
         tasks.reopen(carried)
         settings.setPresetTime(0, LocalTime.of(6, 30))
         settings.setPresetTime(2, LocalTime.of(21, 0))
+        settings.setDeleteFinishedAfter(DeleteFinishedAfter.YEAR_1)
+        settings.setFinishSound(false)
+
+        later()
+        val limited = tasks.add(NewTask("In no list, daily for a week", listId = null, day = today))
+        tasks.update(
+            tasks.getTask(limited)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(today, days = 7), position = 3),
+        )
+        // The step above is stored last, so its id is higher than that of the step under it.
+        val under = tasks.addStep(limited, "Under the other")
+        val above = tasks.addStep(limited, "Above")
+        database.steps().deleteEveryStepAndPutBack { if (it.id == under) it.copy(parentId = above) else it }
+        tasks.complete(limited)
+    }
+
+    /** Rewrites the steps, parents first. The app itself cannot put a step under another yet. */
+    private suspend fun StepDao.deleteEveryStepAndPutBack(change: (StepEntity) -> StepEntity) {
+        val changed = all().map(change).sortedBy { it.parentId != null }
+        deleteEverything()
+        insertAll(changed)
     }
 
     private suspend fun DataModule.exportText(): String {
@@ -117,6 +124,8 @@ class JsonBackupServiceTest {
         val source = newModule()
         source.fill()
         val original = source.snapshot()
+        assertTrue("the sample uses every field", original.steps.any { it.parentId != null })
+        assertTrue(original.tasks.any { it.listId == null && it.repeatLimit != null && it.position != null })
         val text = source.exportText()
 
         val scheduler = RecordingReminderScheduler()
@@ -142,15 +151,18 @@ class JsonBackupServiceTest {
         assertTrue("pretty-printed", text.contains("\n    \"format\""))
         val root = Json.parseToJsonElement(text).jsonObject
         assertEquals(JsonBackupService.FORMAT_MARKER, root.getValue("format").jsonPrimitive.content)
-        assertEquals(1, root.getValue("schemaVersion").jsonPrimitive.int)
+        assertEquals(2, root.getValue("schemaVersion").jsonPrimitive.int)
         assertEquals(listOf("07:00", "14:55", "19:00"), root.getValue("presetTimes").jsonArray.map { it.jsonPrimitive.content })
         val task = root.getValue("tasks").jsonArray.single().jsonObject
         assertEquals("2026-12-19", task.getValue("day").jsonPrimitive.content)
         assertEquals("14:55", task.getValue("reminderTime").jsonPrimitive.content)
         assertEquals("MONTHLY:19", task.getValue("repeatRule").jsonPrimitive.content)
         assertEquals("2026-12-19T10:00:00Z", task.getValue("createdAt").jsonPrimitive.content)
-        val inbox = root.getValue("lists").jsonArray.single().jsonObject
-        assertEquals(TaskList.INBOX_ID.toInt(), inbox.getValue("id").jsonPrimitive.int)
+        assertEquals("90_DAYS", root.getValue("deleteFinishedAfter").jsonPrimitive.content)
+        assertEquals("true", root.getValue("finishSound").jsonPrimitive.content)
+        val home = root.getValue("lists").jsonArray.single().jsonObject
+        assertEquals(TaskList.HOME_ID.toInt(), home.getValue("id").jsonPrimitive.int)
+        assertEquals(setOf("id", "name", "position", "colour"), home.keys)
     }
 
     @Test
@@ -202,7 +214,7 @@ class JsonBackupServiceTest {
             "a JSON array" to "[1, 2, 3]",
             "no marker" to file(format = null),
             "wrong marker" to file(format = "\"other-app-backup\""),
-            "newer schema" to file(version = "2"),
+            "newer schema" to file(version = "3"),
             "no schema version" to file(version = null),
             "text schema version" to file(version = "\"1\""),
             "no Inbox" to file(lists = """[{"id": 2, "name": "Work", "position": 1, "isInbox": false}]"""),
@@ -219,7 +231,12 @@ class JsonBackupServiceTest {
             "number where text belongs" to file(tasks = """[{"id": 7, "title": 5, "listId": 1, "createdAt": 0}]"""),
             "two preset times" to file(presets = """["07:00", "19:00"]"""),
             "no lists" to file(lists = null),
-        )
+            "task with a null list in version 1" to
+                file(tasks = """[{"id": 7, "title": "Hello", "listId": null, "createdAt": "2026-12-19T09:00:00Z"}]"""),
+            "two lists with one id, one of them Home" to
+                file(lists = """[$inbox, {"id": 2, "name": "Home", "position": 1, "isInbox": false},
+                    {"id": 2, "name": "Work", "position": 2, "isInbox": false}]"""),
+        ) + badVersion2Files()
 
         val scheduler = RecordingReminderScheduler()
         val target = newModule(scheduler)
@@ -241,10 +258,46 @@ class JsonBackupServiceTest {
         assertTrue(scheduler.cancelled.isEmpty())
     }
 
+    private fun badVersion2Files(): Map<String, String> {
+        val good = file2()
+        fun task(fields: String) = file2(
+            tasks = """[{"id": 7, "title": "Hello", "createdAt": "2026-12-19T09:00:00Z", "day": "2026-12-19", $fields}]""",
+        )
+        fun steps(vararg steps: String) = file2(
+            tasks = """[{"id": 7, "title": "A", "listId": 1, "createdAt": "2026-12-19T09:00:00Z"},
+                {"id": 8, "title": "B", "listId": 1, "createdAt": "2026-12-19T09:00:00Z"}]""",
+            steps = steps.joinToString(prefix = "[", postfix = "]"),
+        )
+        fun step(id: Int, taskId: Int, parentId: Int?) =
+            """{"id": $id, "taskId": $taskId, "title": "Step", "position": 0, "parentId": $parentId}"""
+
+        return mapOf(
+            "version 2 without Home" to file2(lists = """[{"id": 2, "name": "Home", "position": 0, "colour": 0}]"""),
+            "unknown colour" to file2(lists = """[{"id": 1, "name": "Home", "position": 0, "colour": 8}]"""),
+            "no colour" to file2(lists = """[{"id": 1, "name": "Home", "position": 0}]"""),
+            "no clean-up setting" to good.replace("\"deleteFinishedAfter\"", "\"other\""),
+            "unknown clean-up setting" to good.replace("90_DAYS", "5_DAYS"),
+            "no sound setting" to good.replace("\"finishSound\"", "\"other\""),
+            "task that does not say its list" to task(""""notes": """""),
+            "repeat limit of no days" to
+                task(""""listId": 1, "repeatRule": "DAILY", "repeatLimit": {"firstDay": "2026-12-19", "days": 0}"""),
+            "repeat limit without a first day" to task(""""listId": 1, "repeatRule": "DAILY", "repeatLimit": {"days": 3}"""),
+            "step under a missing step" to steps(step(1, 7, 99)),
+            "step under itself" to steps(step(1, 7, 1)),
+            "step under another task's step" to steps(step(1, 7, null), step(2, 8, 1)),
+            "steps three levels deep" to steps(step(1, 7, null), step(2, 7, 1), step(3, 7, 2)),
+        )
+    }
+
+    @Test
+    fun `the version 2 test file is a good one`() = runBlocking {
+        assertEquals(BackupSummary(lists = 1, tasks = 0, steps = 0), newModule().importText(file2()))
+    }
+
     @Test
     fun `a newer backup says to update the app`() = runBlocking {
         try {
-            newModule().importText(file(version = "2"))
+            newModule().importText(file(version = "3"))
             fail("accepted")
         } catch (e: BackupException) {
             assertEquals("This backup was made by a newer version of Todoloo. Update the app, then import it again.", e.message)
@@ -301,7 +354,7 @@ class JsonBackupServiceTest {
         assertEquals("This backup is damaged: a task belongs to a list that is not in the file.", module.inspectMessage(dangling))
         assertEquals(
             "This backup was made by a newer version of Todoloo. Update the app, then import it again.",
-            module.inspectMessage(file(version = "2")),
+            module.inspectMessage(file(version = "3")),
         )
         for (text in listOf(truncated, dangling)) {
             val imported = try {
@@ -330,9 +383,22 @@ class JsonBackupServiceTest {
         assertEquals("todoloo-backup-2026-12-19.json", newModule().backup.suggestedFileName(today))
     }
 
+    /** A version 2 backup file. Defaults make a valid file holding only Home. */
+    private fun file2(
+        lists: String = """[{"id": 1, "name": "Home", "position": 0, "colour": 0}]""",
+        tasks: String = "[]",
+        steps: String = "[]",
+    ): String = file(
+        version = "2",
+        lists = lists,
+        tasks = tasks,
+        steps = steps,
+        extra = """"deleteFinishedAfter": "90_DAYS", "finishSound": true,""",
+    )
+
     /**
-     * A backup file built from parts. A null part is left out. Defaults make a valid file
-     * holding only the Inbox.
+     * A version 1 backup file built from parts. A null part is left out. Defaults make a
+     * valid file holding only the Inbox.
      */
     private fun file(
         format: String? = "\"todoloo-backup\"",

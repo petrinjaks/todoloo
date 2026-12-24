@@ -3,6 +3,7 @@ package app.todoloo.fake
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ListSummary
 import app.todoloo.domain.ReminderHealth
@@ -26,7 +27,7 @@ import java.time.LocalTime
 class InMemoryListRepository(private val store: InMemoryStore) : ListRepository {
 
     private fun MemoryState.ordered(): List<TaskList> =
-        lists.sortedWith(compareByDescending<TaskList> { it.isInbox }.thenBy { it.position }.thenBy { it.id })
+        lists.sortedWith(compareByDescending<TaskList> { it.isHome }.thenBy { it.position }.thenBy { it.id })
 
     override fun observeLists(): Flow<List<ListSummary>> =
         store.state.map { s ->
@@ -42,7 +43,7 @@ class InMemoryListRepository(private val store: InMemoryStore) : ListRepository 
         require(clean.isNotEmpty()) { "A list needs a name" }
         return store.mutate { s ->
             val position = (s.lists.maxOfOrNull { it.position } ?: 0) + 1
-            val list = TaskList(id = nextId(), name = clean, position = position)
+            val list = TaskList(nextId(), clean, position, TaskList.nextColour(s.lists.map { it.colour }))
             s.copy(lists = s.lists + list) to list.id
         }
     }
@@ -50,18 +51,17 @@ class InMemoryListRepository(private val store: InMemoryStore) : ListRepository 
     override suspend fun rename(listId: Long, name: String) {
         val clean = name.trim()
         require(clean.isNotEmpty()) { "A list needs a name" }
-        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be renamed" }
         store.mutate { s ->
             s.copy(lists = s.lists.map { if (it.id == listId) it.copy(name = clean) else it }) to Unit
         }
     }
 
     override suspend fun delete(listId: Long) {
-        require(listId != TaskList.INBOX_ID) { "The Inbox cannot be deleted" }
+        require(listId != TaskList.HOME_ID) { "Home cannot be deleted" }
         store.mutate { s ->
             s.copy(
                 lists = s.lists.filter { it.id != listId },
-                tasks = s.tasks.map { if (it.listId == listId) it.copy(listId = TaskList.INBOX_ID) else it },
+                tasks = s.tasks.map { if (it.listId == listId) it.copy(listId = TaskList.HOME_ID) else it },
             ) to Unit
         }
     }
@@ -79,6 +79,16 @@ class InMemorySettingsRepository(private val store: InMemoryStore) : SettingsRep
             s.copy(presetTimes = s.presetTimes.toMutableList().also { it[index] = time }) to Unit
         }
     }
+
+    override fun observeDeleteFinishedAfter(): Flow<DeleteFinishedAfter> =
+        store.state.map { it.deleteFinishedAfter }.distinctUntilChanged()
+
+    override suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter) =
+        store.mutate { s -> s.copy(deleteFinishedAfter = value) to Unit }
+
+    override fun observeFinishSound(): Flow<Boolean> = store.state.map { it.finishSound }.distinctUntilChanged()
+
+    override suspend fun setFinishSound(on: Boolean) = store.mutate { s -> s.copy(finishSound = on) to Unit }
 }
 
 /** There is nothing to back up in memory. */

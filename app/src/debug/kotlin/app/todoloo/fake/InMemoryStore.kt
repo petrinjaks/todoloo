@@ -1,5 +1,6 @@
 package app.todoloo.fake
 
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.Step
 import app.todoloo.domain.Task
@@ -15,6 +16,8 @@ data class MemoryState(
     val tasks: List<Task> = emptyList(),
     val steps: List<Step> = emptyList(),
     val presetTimes: List<LocalTime> = SettingsRepository.DEFAULT_PRESET_TIMES,
+    val deleteFinishedAfter: DeleteFinishedAfter = DeleteFinishedAfter.DEFAULT,
+    val finishSound: Boolean = true,
 )
 
 /**
@@ -24,7 +27,7 @@ data class MemoryState(
  */
 class InMemoryStore(seed: MemoryState = MemoryState()) {
 
-    private val _state = MutableStateFlow(seed.withInbox())
+    private val _state = MutableStateFlow(seed.withHome())
     val state: StateFlow<MemoryState> = _state.asStateFlow()
 
     private var lastId: Long = run {
@@ -33,7 +36,7 @@ class InMemoryStore(seed: MemoryState = MemoryState()) {
             s.lists.maxOfOrNull { it.id } ?: 0L,
             s.tasks.maxOfOrNull { it.id } ?: 0L,
             s.steps.maxOfOrNull { it.id } ?: 0L,
-            TaskList.INBOX_ID,
+            TaskList.HOME_ID,
         )
     }
 
@@ -50,10 +53,10 @@ class InMemoryStore(seed: MemoryState = MemoryState()) {
         fun nextId(): Long = ++lastId
     }
 
-    private fun MemoryState.withInbox(): MemoryState =
-        if (lists.any { it.id == TaskList.INBOX_ID }) {
+    private fun MemoryState.withHome(): MemoryState =
+        if (lists.any { it.isHome }) {
             this
         } else {
-            copy(lists = listOf(TaskList(TaskList.INBOX_ID, TaskList.INBOX_NAME, position = 0, isInbox = true)) + lists)
+            copy(lists = listOf(TaskList(TaskList.HOME_ID, TaskList.HOME_NAME)) + lists)
         }
 }

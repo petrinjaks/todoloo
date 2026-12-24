@@ -31,8 +31,8 @@ internal class ReminderNotifier(context: Context) {
     private val manager: NotificationManager = this.context.getSystemService(NotificationManager::class.java)
 
     /**
-     * Shows the reminder of [task]: the title, then the time and [listName] (null for the
-     * Inbox), with "Done" and "Snooze 1 hour". Tapping it opens the task's day.
+     * Shows the reminder of [task]: the title, then the time and [listName] (null for
+     * no list), with "Done" and "Snooze 1 hour". Tapping it opens the task's day.
      * Does nothing when the task has no day or no reminder time.
      */
     fun show(task: Task, listName: String?) {

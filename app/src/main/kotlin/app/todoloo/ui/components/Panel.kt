@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
@@ -32,6 +33,13 @@ fun DialPanel(
             .background(DialColors.Panel, shape),
         content = content,
     )
+}
+
+/** The shape of one row of a panel whose rows are laid out one by one: round only at the panel's ends. */
+fun panelRowShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) DialDimens.PanelRadius else 0.dp
+    val bottom = if (last) DialDimens.PanelRadius else 0.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
 }
 
 /** A quiet label above a panel, such as "Done today". */

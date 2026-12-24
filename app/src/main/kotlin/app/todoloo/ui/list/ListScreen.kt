@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +57,7 @@ import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.TextKey
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.dialClickable
+import app.todoloo.ui.components.panelRowShape
 import app.todoloo.ui.components.rememberReduceMotion
 import app.todoloo.ui.day.UndoUi
 import app.todoloo.ui.quickadd.DayOption
@@ -70,18 +71,19 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * One list's screen wired to its [ListViewModel] (one per list). When the list no longer
+ * One list's screen, or All when [listId] is null, wired to its [ListViewModel] (one per
+ * list). When the list no longer
  * exists (it was just deleted, or a backup replaced it) [onBack] is called.
  */
 @Composable
 fun ListRoute(
-    listId: Long,
+    listId: Long?,
     onBack: () -> Unit,
     onOpenTask: (Long) -> Unit,
     onReminderChosen: (LocalTime) -> Unit,
 ) {
     val container = LocalAppContainer.current
-    val viewModel: ListViewModel = viewModel(key = "list-$listId") { ListViewModel(container, listId) }
+    val viewModel: ListViewModel = viewModel(key = "list-${listId ?: "all"}") { ListViewModel(container, listId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val quickAdd by viewModel.quickAddState.collectAsStateWithLifecycle()
     val undo by viewModel.undo.collectAsStateWithLifecycle()
@@ -126,8 +128,8 @@ enum class ListOverlay {
 }
 
 /**
- * A list's screen: the header with the list's name, the sections No day, Scheduled and
- * Done (closed until opened), and the quick-add bar, which adds to this list.
+ * A list's screen, or All: the header with the list's name, the sections No day, Scheduled
+ * and Done (closed until opened), and the quick-add bar.
  *
  * [finishing] are the rows just ticked, drawn finished while they wait to move to Done.
  * [onReminderChosen] is called when the new task is given a reminder that can still ring.
@@ -187,7 +189,7 @@ fun ListScreen(
                 if (state.openCount.isNotEmpty()) {
                     DialText(state.openCount, DialType.Caption)
                 }
-                if (!state.isInbox && state.loaded) {
+                if (state.canEdit) {
                     Spacer(Modifier.width(8.dp))
                     TextKey("Edit", onClick = { openSheet(ListOverlay.Edit) })
                 }
@@ -247,13 +249,14 @@ fun ListScreen(
         when (overlay) {
             ListOverlay.Edit -> EditListSheet(
                 name = state.name,
+                canDelete = state.canDelete,
                 onRename = { actions.rename(it); closeSheet() },
                 onDelete = { overlay = ListOverlay.ConfirmDelete },
                 onDismiss = ::closeSheet,
             )
             ListOverlay.ConfirmDelete -> ConfirmSheet(
                 title = "Delete “${state.name}”?",
-                message = "Its tasks move to the Inbox.",
+                message = "Its tasks move to “${state.homeName}”.",
                 confirmLabel = "Delete list",
                 onConfirm = {
                     overlay = null
@@ -308,48 +311,58 @@ private fun Sections(
     onOpenTask: (Long) -> Unit,
     onClearDone: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
+    // Only the finished rows can grow without end, so only they are laid out as they scroll
+    // into view. The open sections are one item each: a ticked row that moves to Done then
+    // never takes the scroll position with it.
+    LazyColumn(Modifier.fillMaxSize()) {
         if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
-            DialText(
-                text = state.emptyLine,
-                style = DialType.Caption,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            )
+            item("empty") {
+                DialText(
+                    text = state.emptyLine,
+                    style = DialType.Caption,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                )
+            }
         }
         if (state.noDay.isNotEmpty()) {
-            SectionLabel("No day")
-            OpenPanel(state.noDay, finishing, onFinish, actions, onOpenTask)
+            item("noDay") {
+                Column {
+                    SectionLabel("No day")
+                    OpenPanel(state.noDay, finishing, onFinish, actions, onOpenTask)
+                }
+            }
         }
         if (state.scheduled.isNotEmpty()) {
-            SectionLabel("Scheduled")
-            OpenPanel(state.scheduled, finishing, onFinish, actions, onOpenTask)
+            item("scheduled") {
+                Column {
+                    SectionLabel("Scheduled")
+                    OpenPanel(state.scheduled, finishing, onFinish, actions, onOpenTask)
+                }
+            }
         }
         if (state.done.isNotEmpty()) {
-            DoneHeader(state.doneLabel, state.doneExpanded, actions::toggleDone)
+            item("done") { DoneHeader(state.doneLabel, state.doneExpanded, actions::toggleDone) }
             if (state.doneExpanded) {
-                DialPanel {
-                    state.done.forEachIndexed { i, row ->
-                        key(row.model.id) {
-                            TaskRow(
-                                model = row.model,
-                                onToggle = { actions.reopen(row.model.id) },
-                                onOpen = { onOpenTask(row.model.id) },
-                                showDivider = i < state.done.lastIndex,
-                            )
+                itemsIndexed(state.done, key = { _, row -> row.model.id }) { i, row ->
+                    TaskRow(
+                        model = row.model,
+                        onToggle = { actions.reopen(row.model.id) },
+                        onOpen = { onOpenTask(row.model.id) },
+                        modifier = Modifier.clip(panelRowShape(first = i == 0, last = i == state.done.lastIndex)),
+                        showDivider = i < state.done.lastIndex,
+                    )
+                }
+                if (state.canClearDone) {
+                    item("clear") {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                            Chip("Clear done tasks", selected = false, onClick = onClearDone, surface = ChipSurface.Housing)
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                    Chip("Clear done tasks", selected = false, onClick = onClearDone, surface = ChipSurface.Housing)
                 }
             }
         }
         // Room for the undo bar, so it never hides the last row for good.
-        Spacer(Modifier.height(DialDimens.RowHeight + DialDimens.Gap))
+        item("space") { Spacer(Modifier.height(DialDimens.RowHeight + DialDimens.Gap)) }
     }
 }
 
@@ -400,10 +413,11 @@ private fun DoneHeader(label: String, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Rename the list, or go on to delete it. */
+/** Rename the list, or go on to delete it where that is possible. */
 @Composable
 private fun EditListSheet(
     name: String,
+    canDelete: Boolean,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -412,8 +426,8 @@ private fun EditListSheet(
     DialSheet(
         onDismiss = onDismiss,
         footer = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (canDelete) Arrangement.SpaceBetween else Arrangement.End) {
+                if (canDelete) Chip("Delete list", selected = false, onClick = onDelete, surface = ChipSurface.Panel)
                 Row(horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap)) {
                     Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
                     Chip("Save", selected = true, onClick = { onRename(text) }, surface = ChipSurface.Panel)

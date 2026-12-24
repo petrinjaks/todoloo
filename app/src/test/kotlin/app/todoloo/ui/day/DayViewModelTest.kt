@@ -82,12 +82,12 @@ class DayViewModelTest {
         assertEquals("2 of 4", state.open[4].stepsLabel)
         assertEquals("Done today", state.doneLabel)
         assertEquals(listOf("Book car service"), state.done.map { it.title })
-        assertNull("the Inbox is not named on a row", state.done.single().listName)
+        assertEquals("Home", state.done.single().listName)
         assertEquals(saturday, state.dayKeys.first())
     }
 
     @Test
-    fun `a new task on Today goes to the Inbox on today with no reminder`() = test {
+    fun `a new task on Today goes to Home on today with no reminder`() = test {
         val vm = viewModel()
         assertNull(vm.quickAddState.value.time)
         assertTrue(vm.quickAddState.value.dayChips.single { it.label == "Today" }.selected)
@@ -99,7 +99,7 @@ class DayViewModelTest {
         val task = added("Buy milk")
         assertEquals(saturday, task.day)
         assertNull(task.reminderTime)
-        assertEquals(TaskList.INBOX_ID, task.listId)
+        assertEquals(TaskList.HOME_ID, task.listId)
     }
 
     @Test

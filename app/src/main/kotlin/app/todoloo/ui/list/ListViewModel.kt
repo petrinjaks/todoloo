@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
 import app.todoloo.domain.SettingsRepository
+import app.todoloo.domain.TaskList
 import app.todoloo.ui.common.NOTICE_MILLIS
 import app.todoloo.ui.common.TimedValue
 import app.todoloo.ui.common.Words
@@ -49,7 +50,7 @@ interface ListActions {
     /** Renames the list; a blank name is ignored. */
     fun rename(name: String)
 
-    /** Deletes the list; its tasks move to the Inbox. */
+    /** Deletes the list; its tasks move to Home. */
     fun deleteList()
 
     /** Deletes the finished tasks of this list. */
@@ -75,8 +76,9 @@ interface ListActions {
 }
 
 /**
- * State and actions of one list's screen: its three sections, the undo bar, and the
- * quick-add bar, which adds to this list with no day unless one is chosen.
+ * State and actions of one list's screen, or of All when [listId] is null: the three
+ * sections, the undo bar, and the quick-add bar, which adds to this list (Home on All) with
+ * no day unless one is chosen.
  *
  * One of these lives in the activity's store per list that was opened. Its database flows
  * run only while the list's screen collects them (and a few seconds after, to ride out a
@@ -85,21 +87,25 @@ interface ListActions {
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListViewModel(
     private val container: AppContainer,
-    val listId: Long,
+    val listId: Long?,
 ) : ViewModel(), ListActions {
 
     private val tasks = container.tasks
     private val todayFlow = container.today.today
     private val doneExpanded = MutableStateFlow(false)
 
-    private val list = container.lists.observeLists()
-        .map { all -> all.firstOrNull { it.list.id == listId }?.list }
+    private val lists = container.lists.observeLists()
+        .map { all -> all.map { it.list } }
         .distinctUntilChanged()
 
     val state: StateFlow<ListUiState> =
-        combine(list, tasks.observeList(listId), todayFlow, doneExpanded) { list, rows, today, expanded ->
-            ListUiState.build(list, rows, today, expanded, listId)
-        }.stateIn(viewModelScope, WHILE_SHOWN, ListUiState.loading(listId))
+        if (listId == null) {
+            combine(tasks.observeAll(), todayFlow, doneExpanded, ListUiState::buildAll)
+        } else {
+            combine(lists, tasks.observeList(listId), todayFlow, doneExpanded) { lists, rows, today, expanded ->
+                ListUiState.build(listId, lists, rows, today, expanded)
+            }
+        }.stateIn(viewModelScope, WHILE_SHOWN, ListUiState.Loading)
 
     private val _undo = TimedValue<UndoUi>(viewModelScope, DialMotion.UNDO_MILLIS)
 
@@ -114,7 +120,7 @@ class ListViewModel(
     private val quickAdd = QuickAddController(
         scope = viewModelScope,
         tasks = tasks,
-        listId = listId,
+        listId = listId ?: TaskList.HOME_ID,
         defaultDay = null,
         allowNoDay = true,
         today = { todayFlow.value },
@@ -184,16 +190,17 @@ class ListViewModel(
     }
 
     override fun rename(name: String) {
-        if (name.isBlank() || state.value.isInbox) return
+        if (name.isBlank() || listId == null) return
         viewModelScope.launch { container.lists.rename(listId, name) }
     }
 
     override fun deleteList() {
-        if (state.value.isInbox) return
+        if (listId == null || listId == TaskList.HOME_ID) return
         viewModelScope.launch { container.lists.delete(listId) }
     }
 
     override fun clearDone() {
+        if (listId == null) return
         doneExpanded.value = false
         viewModelScope.launch { tasks.clearDone(listId) }
     }

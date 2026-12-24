@@ -47,7 +47,7 @@ class SteppableClock(var now: Instant, var zoneId: ZoneId) : Clock() {
 /**
  * The real reminder code over in-memory repositories, installed as the running app's
  * container so the receivers reach it through `context.appContainer`. Starts on
- * [TODAY] at 08:00 in [ZONE], with an empty store (only the Inbox).
+ * [TODAY] at 08:00 in [ZONE], with an empty store (only Home).
  */
 class ReminderTestEnv : AppContainer {
 

@@ -11,65 +11,95 @@ import java.time.LocalTime
  * - [title] is trimmed and never blank.
  * - A task without a [day] has no [reminderTime] and no [repeatRule]. Clearing the day
  *   clears both.
+ * - Only a task that repeats daily has a [repeatLimit].
  * - [createdAt] never changes after the task is created.
  */
 data class Task(
     val id: Long = 0,
     val title: String,
     val notes: String = "",
-    val listId: Long = TaskList.INBOX_ID,
+    /** The list the task is in, or null when it is in no list. */
+    val listId: Long? = TaskList.HOME_ID,
     /** The day the task is assigned to, or null when it only waits in its list. */
     val day: LocalDate? = null,
     /** Time of the reminder on [day], or null for no reminder. */
     val reminderTime: LocalTime? = null,
     val repeatRule: RepeatRule? = null,
+    /** When a daily repeat ends, or null when it goes on for good. Stored only; nothing acts on it yet. */
+    val repeatLimit: RepeatLimit? = null,
+    /**
+     * The task's place in the order set by hand, lowest first, shared by every screen.
+     * Null until the task has been given one; such tasks sort by [DayRules.dayOrder].
+     * Stored only; nothing sorts by it yet.
+     */
+    val position: Int? = null,
     val createdAt: Instant,
     val completedAt: Instant? = null,
 ) {
     val isDone: Boolean get() = completedAt != null
 
     /**
-     * This task with the invariants applied: the title trimmed, and the reminder and
-     * repeat rule dropped when there is no day. Throws [IllegalArgumentException] when
-     * the title is blank. Repositories call this before every write.
+     * This task with the invariants applied: the title trimmed, the reminder and repeat
+     * rule dropped when there is no day, and the repeat limit dropped unless the task
+     * repeats daily. Throws [IllegalArgumentException] when the title is blank.
+     * Repositories call this before every write.
      */
     fun normalised(): Task {
         val cleanTitle = title.trim()
         require(cleanTitle.isNotEmpty()) { "A task needs a title" }
-        return if (day == null) {
-            copy(title = cleanTitle, reminderTime = null, repeatRule = null)
-        } else {
-            copy(title = cleanTitle)
-        }
+        val rule = repeatRule.takeIf { day != null }
+        return copy(
+            title = cleanTitle,
+            reminderTime = reminderTime.takeIf { day != null },
+            repeatRule = rule,
+            repeatLimit = repeatLimit.takeIf { rule == RepeatRule.Daily },
+        )
     }
 }
 
-/** A subtask. [position] orders the steps of one task, lowest first. */
+/** A subtask. [position] orders the steps under one parent, lowest first. */
 data class Step(
     val id: Long = 0,
     val taskId: Long,
     val title: String,
     val done: Boolean = false,
     val position: Int = 0,
+    /**
+     * The step this one belongs under, or null when it is directly under the task. Two
+     * levels at most: the parent is a step of the same task and has no parent itself.
+     */
+    val parentId: Long? = null,
 )
 
 data class TaskList(
     val id: Long = 0,
     val name: String,
     val position: Int = 0,
-    val isInbox: Boolean = false,
+    /** Which of the [COLOUR_COUNT] fixed list colours this list has, counted from 0. */
+    val colour: Int = 0,
 ) {
+    /** Home is the default list. */
+    val isHome: Boolean get() = id == HOME_ID
+
     companion object {
-        /** The Inbox always exists, always has this id, and cannot be renamed or deleted. */
-        const val INBOX_ID: Long = 1L
-        const val INBOX_NAME: String = "Inbox"
+        /** Home always exists and always has this id. It can be renamed but not deleted. */
+        const val HOME_ID: Long = 1L
+
+        /** What Home is called until it is renamed. */
+        const val HOME_NAME: String = "Home"
+
+        const val COLOUR_COUNT: Int = 8
+
+        /** The colour for a new list next to lists with the colours [used]: the least used one, lowest first. */
+        fun nextColour(used: List<Int>): Int = (0 until COLOUR_COUNT).minBy { colour -> used.count { it == colour } }
     }
 }
 
 /** What the quick-add input produces. */
 data class NewTask(
     val title: String,
-    val listId: Long = TaskList.INBOX_ID,
+    /** The list to add to, or null for no list. */
+    val listId: Long? = TaskList.HOME_ID,
     val day: LocalDate? = null,
     val reminderTime: LocalTime? = null,
 )
@@ -77,8 +107,8 @@ data class NewTask(
 /** A task plus what a row needs to draw it: its list's name and its step progress. */
 data class TaskRow(
     val task: Task,
-    val listName: String,
-    val listIsInbox: Boolean,
+    /** Null when the task is in no list. */
+    val listName: String?,
     val stepsDone: Int,
     val stepsTotal: Int,
 )

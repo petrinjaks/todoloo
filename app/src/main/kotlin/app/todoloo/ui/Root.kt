@@ -66,6 +66,7 @@ fun TodolooRoot(
                 )
                 Screen.Lists -> ListsRoute(
                     onBack = back,
+                    onOpenAll = { nav = nav.push(Screen.All) },
                     onOpenList = { nav = nav.push(Screen.ListOf(it)) },
                     onOpenSettings = { nav = nav.push(Screen.Settings) },
                 )
@@ -77,6 +78,12 @@ fun TodolooRoot(
                         onReminderChosen = onReminderChosen,
                     )
                 }
+                Screen.All -> ListRoute(
+                    listId = null,
+                    onBack = back,
+                    onOpenTask = openTask,
+                    onReminderChosen = onReminderChosen,
+                )
                 Screen.Settings -> SettingsRoute(onBack = back, onRemindersRestored = askForNotifications)
             }
             nav.openTask?.let { taskId ->

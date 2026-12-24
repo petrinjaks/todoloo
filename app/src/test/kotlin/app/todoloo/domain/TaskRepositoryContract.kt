@@ -2,7 +2,6 @@ package app.todoloo.domain
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,7 +25,7 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         title: String,
         day: LocalDate? = today,
         time: LocalTime? = null,
-        listId: Long = TaskList.INBOX_ID,
+        listId: Long? = TaskList.HOME_ID,
     ): Long {
         clock.advanceSeconds(60)
         return tasks.add(NewTask(title, listId = listId, day = day, reminderTime = time))
@@ -46,7 +45,7 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         val stored = tasks.getTask(id)!!
         assertEquals("Buy stamps", stored.title)
         assertEquals(clock.now, stored.createdAt)
-        assertEquals(TaskList.INBOX_ID, stored.listId)
+        assertEquals(TaskList.HOME_ID, stored.listId)
         assertEquals(LocalTime.of(14, 55), stored.reminderTime)
         assertNull(stored.completedAt)
         assertEquals(listOf(stored), scheduler.synced)
@@ -60,11 +59,11 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
-    fun `add drops a reminder without a day and puts a task for an unknown list in the Inbox`() = runTest {
+    fun `add drops a reminder without a day and puts a task for an unknown list in Home`() = runTest {
         val noDay = tasks.add(NewTask("Some day", reminderTime = LocalTime.of(7, 0)))
         assertNull(tasks.getTask(noDay)!!.reminderTime)
         val orphan = tasks.add(NewTask("Lost", listId = 999))
-        assertEquals(TaskList.INBOX_ID, tasks.getTask(orphan)!!.listId)
+        assertEquals(TaskList.HOME_ID, tasks.getTask(orphan)!!.listId)
     }
 
     // Days and rollover
@@ -212,11 +211,39 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
-    fun `update to a list that does not exist puts the task in the Inbox`() = runTest {
+    fun `update to a list that does not exist puts the task in Home`() = runTest {
         val listId = lists.create("Home")
         val id = add("Bins", listId = listId)
         tasks.update(tasks.getTask(id)!!.copy(listId = 999))
-        assertEquals(TaskList.INBOX_ID, tasks.getTask(id)!!.listId)
+        assertEquals(TaskList.HOME_ID, tasks.getTask(id)!!.listId)
+    }
+
+    @Test
+    fun `a task can be added to no list, moved out of its list and back`() = runTest {
+        val loose = add("Loose", listId = null)
+        assertNull(tasks.getTask(loose)!!.listId)
+        val id = add("Bins")
+        tasks.update(tasks.getTask(id)!!.copy(listId = null))
+        assertNull(tasks.getTask(id)!!.listId)
+        assertEquals("both still on their day", listOf("Loose", "Bins"), openTitles(today))
+        assertEquals(emptyList<TaskRow>(), tasks.observeList(TaskList.HOME_ID).now())
+        tasks.update(tasks.getTask(loose)!!.copy(listId = TaskList.HOME_ID))
+        assertEquals(TaskList.HOME_ID, tasks.getTask(loose)!!.listId)
+    }
+
+    @Test
+    fun `the hand-set position and the repeat limit are stored, the limit only with a daily repeat`() = runTest {
+        val id = add("Stretch")
+        assertNull(tasks.getTask(id)!!.position)
+        val limit = RepeatLimit(today, days = 7)
+        tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = limit, position = 4))
+        val next = tasks.getTask(tasks.complete(id)!!.nextTaskId!!)!!
+        for (stored in listOf(tasks.getTask(id)!!, next)) {
+            assertEquals(limit, stored.repeatLimit)
+            assertEquals(4, stored.position)
+        }
+        tasks.update(next.copy(repeatRule = RepeatRule.Weekdays))
+        assertNull(tasks.getTask(next.id)!!.repeatLimit)
     }
 
     // Completing
@@ -293,6 +320,15 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     fun `a task without a day or rule never creates an occurrence`() = runTest {
         assertNull(tasks.complete(add("No day", day = null))!!.nextTaskId)
         assertNull(tasks.complete(add("No rule"))!!.nextTaskId)
+    }
+
+    @Test
+    fun `a recurring task in no list comes back in no list, and only once`() = runTest {
+        val id = addRepeating("Stretch", RepeatRule.Daily)
+        tasks.update(tasks.getTask(id)!!.copy(listId = null))
+        assertNull(tasks.getTask(tasks.complete(id)!!.nextTaskId!!)!!.listId)
+        tasks.reopen(id)
+        assertNull(tasks.complete(id)!!.nextTaskId)
     }
 
     @Test
@@ -418,12 +454,12 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     fun `rows carry their list's name`() = runTest {
         val work = lists.create("Work")
         add("At work", listId = work)
-        add("In the inbox")
+        add("At home")
+        add("In no list", listId = null)
         val rows = tasks.observeOpenForDay(today, today).now().associateBy { it.task.title }
         assertEquals("Work", rows.getValue("At work").listName)
-        assertFalse(rows.getValue("At work").listIsInbox)
-        assertEquals(TaskList.INBOX_NAME, rows.getValue("In the inbox").listName)
-        assertTrue(rows.getValue("In the inbox").listIsInbox)
+        assertEquals("Home", rows.getValue("At home").listName)
+        assertNull(rows.getValue("In no list").listName)
     }
 
     @Test
@@ -440,6 +476,20 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         assertEquals(listOf("Some day"), sections.noDay.map { it.task.title })
         assertEquals(listOf("Now", "Later"), sections.scheduled.map { it.task.title })
         assertEquals(listOf("Finished"), sections.done.map { it.task.title })
+    }
+
+    @Test
+    fun `All holds every task, with and without a list, and counts the open ones`() = runTest {
+        val work = lists.create("Work")
+        add("At work", listId = work)
+        add("At home", day = null)
+        add("Loose", listId = null)
+        tasks.complete(add("Finished loose", listId = null))
+        assertEquals(
+            setOf("At work", "At home", "Loose", "Finished loose"),
+            tasks.observeAll().now().map { it.task.title }.toSet(),
+        )
+        assertEquals(3, tasks.observeOpenCount().now())
     }
 
     @Test

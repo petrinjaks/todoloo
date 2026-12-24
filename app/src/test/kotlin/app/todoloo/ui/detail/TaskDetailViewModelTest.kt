@@ -36,7 +36,7 @@ class TaskDetailViewModelTest {
     private val saturday: LocalDate = SampleData.REFERENCE_DAY
     private lateinit var container: InMemoryAppContainer
 
-    /** "Find the bike pump": Inbox, no day. */
+    /** "Find the bike pump": no list, no day. */
     private val noDayTask = 21L
 
     /** "Pick up parcel": Home, carried over from Friday. */
@@ -86,7 +86,7 @@ class TaskDetailViewModelTest {
             state.repeatChips.map { it.label },
         )
         assertEquals("Never", state.repeatChips.single { it.selected }.label)
-        assertEquals(listOf("Inbox", "Work", "Home", "Admin"), state.listChips.map { it.label })
+        assertEquals(listOf("Home", "Work", "Admin", "No list"), state.listChips.map { it.label })
         assertEquals("Admin", state.listChips.single { it.selected }.label)
         assertEquals(listOf(true, true, false, false), state.steps.map { it.done })
         assertEquals("Old passport expires in March.", state.notes)
@@ -273,9 +273,18 @@ class TaskDetailViewModelTest {
     @Test
     fun `a list chip moves the task to that list`() = test {
         val vm = vm()
-        vm.chooseList(TaskList.INBOX_ID)
-        assertEquals(TaskList.INBOX_ID, task(SampleData.RENEW_PASSPORT).listId)
-        assertEquals("Inbox", vm.state.value.listChips.single { it.selected }.label)
+        vm.chooseList(TaskList.HOME_ID)
+        assertEquals(TaskList.HOME_ID, task(SampleData.RENEW_PASSPORT).listId)
+        assertEquals("Home", vm.state.value.listChips.single { it.selected }.label)
+    }
+
+    @Test
+    fun `No list takes the task out of its list and leaves the rest as it was`() = test {
+        val before = task(10L)
+        val vm = vm(10L)
+        vm.chooseList(vm.state.value.listChips.single { it.label == "No list" }.option)
+        assertEquals(before.copy(listId = null), task(10L))
+        assertEquals("No list", vm.state.value.listChips.single { it.selected }.label)
     }
 
     @Test

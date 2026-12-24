@@ -147,11 +147,11 @@ class DayViewModel(
      */
     val notice: StateFlow<String?> = _notice.value
 
-    /** New tasks from a day screen go to the Inbox, on the day being viewed. */
+    /** New tasks from a day screen go to Home, on the day being viewed. */
     private val quickAdd = QuickAddController(
         scope = viewModelScope,
         tasks = tasks,
-        listId = TaskList.INBOX_ID,
+        listId = TaskList.HOME_ID,
         defaultDay = currentView().day,
         allowNoDay = false,
         today = { todayFlow.value },

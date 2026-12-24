@@ -50,7 +50,7 @@ class ListViewModelTest {
     private fun tasks(): List<Task> = container.store.state.value.tasks
 
     /** A list's view model with its screen collecting, as when the list is shown. */
-    private fun TestScope.listVm(listId: Long): ListViewModel = ListViewModel(container, listId).also { vm ->
+    private fun TestScope.listVm(listId: Long?): ListViewModel = ListViewModel(container, listId).also { vm ->
         backgroundScope.launch { vm.state.collect {} }
         backgroundScope.launch { vm.quickAddState.collect {} }
     }
@@ -64,10 +64,11 @@ class ListViewModelTest {
         chooseTimeOption(quickAddState.value.timeChips.single { it.label == label }.option)
 
     @Test
-    fun `the Lists screen shows the Inbox first, then the lists with their open counts`() = test {
+    fun `the Lists screen shows Home first, then the lists, with their open counts and that of All`() = test {
         val state = ListsViewModel(container).state.value
-        assertEquals(listOf("Inbox", "Work", "Home", "Admin"), state.rows.map { it.name })
-        assertEquals(listOf("2", "4", "4", "1"), state.rows.map { it.openCount })
+        assertEquals(listOf("Home", "Work", "Admin"), state.rows.map { it.name })
+        assertEquals(listOf("5", "4", "1"), state.rows.map { it.openCount })
+        assertEquals("one more than the lists hold: a task in no list", "11", state.allOpenCount)
     }
 
     @Test
@@ -87,13 +88,13 @@ class ListViewModelTest {
         val vm = listVm(SampleData.HOME)
         val state = vm.state.value
         assertEquals("Home", state.name)
-        assertEquals("4 open", state.openCount)
+        assertEquals("5 open", state.openCount)
         assertEquals(listOf("Plan the spring trip"), state.noDay.map { it.model.title })
         assertEquals(
-            listOf("Pick up parcel", "Water the plants", "Take the bins out"),
+            listOf("Pick up parcel", "Water the plants", "Take the bins out", "Dentist check-up"),
             state.scheduled.map { it.model.title },
         )
-        assertEquals(listOf("Yesterday", "Today", "Tomorrow"), state.scheduled.map { it.model.dayLabel })
+        assertEquals(listOf("Yesterday", "Today", "Tomorrow", "Tue 22"), state.scheduled.map { it.model.dayLabel })
         assertNull("no day label on a task without one", state.noDay.single().model.dayLabel)
         assertTrue("a row does not repeat the list's own name", (state.noDay + state.scheduled).all { it.model.listName == null })
         assertEquals("weekly", state.scheduled[1].model.repeatLabel)
@@ -101,7 +102,7 @@ class ListViewModelTest {
 
     @Test
     fun `Done starts closed with its count and opens on request`() = test {
-        val vm = listVm(TaskList.INBOX_ID)
+        val vm = listVm(SampleData.HOME)
         assertEquals(listOf("Book car service"), vm.state.value.done.map { it.model.title })
         assertEquals("Done · 1", vm.state.value.doneLabel)
         assertFalse(vm.state.value.doneExpanded)
@@ -111,8 +112,7 @@ class ListViewModelTest {
 
     @Test
     fun `a scheduled reminder has its dot only while its day has not passed`() = test {
-        val inbox = listVm(TaskList.INBOX_ID).state.value
-        val dentist = inbox.scheduled.single { it.model.title == "Dentist check-up" }.model
+        val dentist = listVm(SampleData.HOME).state.value.scheduled.single { it.model.title == "Dentist check-up" }.model
         assertEquals("Tue 22", dentist.dayLabel)
         assertEquals("14:55", dentist.time)
         assertTrue(dentist.reminderLive)
@@ -161,22 +161,53 @@ class ListViewModelTest {
     }
 
     @Test
-    fun `the Inbox cannot be renamed or deleted`() = test {
-        val vm = listVm(TaskList.INBOX_ID)
-        assertTrue(vm.state.value.isInbox)
-        vm.rename("Other")
+    fun `Home can be renamed but not deleted`() = test {
+        val vm = listVm(SampleData.HOME)
+        assertTrue(vm.state.value.canEdit)
+        assertFalse(vm.state.value.canDelete)
+        vm.rename("Family")
         vm.deleteList()
-        assertEquals("Inbox", vm.state.value.name)
+        assertEquals("Family", vm.state.value.name)
         assertFalse(vm.state.value.missing)
+        assertEquals("other lists say where their tasks would go", "Family", listVm(SampleData.WORK).state.value.homeName)
     }
 
     @Test
-    fun `deleting a list moves its tasks to the Inbox and the screen learns it is gone`() = test {
+    fun `All shows every task with its list, and cannot be edited or cleared`() = test {
+        val vm = listVm(null)
+        val state = vm.state.value
+        assertEquals("All", state.name)
+        assertEquals("11 open", state.openCount)
+        val listNames = (state.noDay + state.scheduled + state.done).associate { it.model.title to it.model.listName }
+        assertEquals(tasks().size, listNames.size)
+        assertEquals("Home", listNames["Plan the spring trip"])
+        assertEquals("Work", listNames["Call the supplier"])
+        assertNull(listNames["Find the bike pump"])
+
+        assertFalse(state.canEdit || state.canDelete || state.canClearDone)
+        vm.rename("Everything")
+        vm.deleteList()
+        vm.clearDone()
+        assertEquals(state, vm.state.value)
+        assertEquals(3, container.store.state.value.lists.size)
+    }
+
+    @Test
+    fun `a task added on All goes to Home`() = test {
+        val vm = listVm(null)
+        vm.setQuickAddText("Call the bank")
+        assertTrue(vm.submitQuickAdd())
+        assertEquals(TaskList.HOME_ID, added("Call the bank").listId)
+        assertTrue(vm.state.value.noDay.any { it.model.title == "Call the bank" })
+    }
+
+    @Test
+    fun `deleting a list moves its tasks to Home and the screen learns it is gone`() = test {
         val vm = listVm(SampleData.WORK)
         val workTasks = tasks().filter { it.listId == SampleData.WORK }.map { it.id }
         vm.deleteList()
         assertTrue(vm.state.value.missing)
-        assertTrue(tasks().filter { it.id in workTasks }.all { it.listId == TaskList.INBOX_ID })
+        assertTrue(tasks().filter { it.id in workTasks }.all { it.listId == TaskList.HOME_ID })
         assertFalse(container.store.state.value.lists.any { it.id == SampleData.WORK })
     }
 
@@ -191,7 +222,7 @@ class ListViewModelTest {
         assertTrue(vm.state.value.done.isEmpty())
         assertFalse(vm.state.value.doneExpanded)
         assertFalse(tasks().any { it.id == 19L || it.id == 17L })
-        assertTrue("other lists keep theirs", tasks().any { it.id == 15L })
+        assertTrue("other lists keep theirs", tasks().any { it.id == 20L })
     }
 
     @Test

@@ -7,11 +7,12 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import app.todoloo.domain.TaskList
 import kotlinx.coroutines.flow.Flow
 
 /** The columns every task-row query selects: the task, its list, and its step counts. */
 private const val ROW_SELECT = """
-    SELECT t.*, l.name AS listName, l.isInbox AS listIsInbox,
+    SELECT t.*, l.name AS listName,
         (SELECT COUNT(*) FROM steps s WHERE s.taskId = t.id AND s.done = 1) AS stepsDone,
         (SELECT COUNT(*) FROM steps s WHERE s.taskId = t.id) AS stepsTotal
     FROM tasks t LEFT JOIN lists l ON l.id = t.listId
@@ -39,6 +40,12 @@ interface TaskDao {
     @Query("$ROW_SELECT WHERE t.listId = :listId")
     fun observeList(listId: Long): Flow<List<TaskRowEntity>>
 
+    @Query(ROW_SELECT)
+    fun observeAll(): Flow<List<TaskRowEntity>>
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE completedAt IS NULL")
+    fun observeOpenCount(): Flow<Int>
+
     /** The task and its steps, read together so the two never disagree. */
     @Transaction
     @Query("SELECT * FROM tasks WHERE id = :taskId")
@@ -59,9 +66,9 @@ interface TaskDao {
     /** Whether an unfinished task with exactly these values exists. Used to avoid duplicate occurrences. */
     @Query(
         """SELECT EXISTS(SELECT 1 FROM tasks WHERE completedAt IS NULL AND title = :title
-            AND listId = :listId AND repeatRule = :repeatRule AND day = :day)""",
+            AND listId IS :listId AND repeatRule = :repeatRule AND day = :day)""",
     )
-    suspend fun openOccurrenceExists(title: String, listId: Long, repeatRule: String, day: Long): Boolean
+    suspend fun openOccurrenceExists(title: String, listId: Long?, repeatRule: String, day: Long): Boolean
 
     @Insert
     suspend fun insert(task: TaskEntity): Long
@@ -104,7 +111,7 @@ interface StepDao {
     suspend fun insert(step: StepEntity): Long
 
     @Insert
-    suspend fun insertAll(steps: List<StepEntity>)
+    suspend fun insertAll(steps: List<StepEntity>): List<Long>
 
     @Query("UPDATE steps SET title = :title, done = :done WHERE id = :stepId")
     suspend fun setTitleAndDone(stepId: Long, title: String, done: Boolean)
@@ -119,19 +126,22 @@ interface StepDao {
 @Dao
 interface ListDao {
 
-    /** Inbox first, then by position. */
+    /** Home first, then by position. */
     @Query(
         """SELECT l.*, (SELECT COUNT(*) FROM tasks t WHERE t.listId = l.id AND t.completedAt IS NULL) AS openCount
-            FROM lists l ORDER BY l.isInbox DESC, l.position, l.id""",
+            FROM lists l ORDER BY l.id = ${TaskList.HOME_ID} DESC, l.position, l.id""",
     )
     fun observeWithCounts(): Flow<List<ListCountEntity>>
 
-    /** Inbox first, then by position. */
-    @Query("SELECT * FROM lists ORDER BY isInbox DESC, position, id")
+    /** Home first, then by position. */
+    @Query("SELECT * FROM lists ORDER BY id = ${TaskList.HOME_ID} DESC, position, id")
     suspend fun all(): List<ListEntity>
 
     @Query("SELECT EXISTS(SELECT 1 FROM lists WHERE id = :listId)")
     suspend fun exists(listId: Long): Boolean
+
+    @Query("SELECT colour FROM lists")
+    suspend fun colours(): List<Int>
 
     @Query("SELECT MAX(position) FROM lists")
     suspend fun maxPosition(): Int?

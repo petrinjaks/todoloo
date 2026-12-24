@@ -29,12 +29,14 @@ class InMemoryTaskRepository(
         val own = steps.filter { it.taskId == task.id }
         return TaskRow(
             task = task,
-            listName = list?.name ?: TaskList.INBOX_NAME,
-            listIsInbox = list?.isInbox ?: true,
+            listName = list?.name,
             stepsDone = own.count { it.done },
             stepsTotal = own.size,
         )
     }
+
+    private fun MemoryState.existingListOrHome(listId: Long?): Long? =
+        if (listId == null || lists.any { it.id == listId }) listId else TaskList.HOME_ID
 
     override fun observeOpenForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> =
         store.state.map { s ->
@@ -61,6 +63,12 @@ class InMemoryTaskRepository(
         store.state.map { s -> s.tasks.filter { it.listId == listId }.map { s.row(it) } }
             .distinctUntilChanged()
 
+    override fun observeAll(): Flow<List<TaskRow>> =
+        store.state.map { s -> s.tasks.map { s.row(it) } }.distinctUntilChanged()
+
+    override fun observeOpenCount(): Flow<Int> =
+        store.state.map { s -> s.tasks.count { !it.isDone } }.distinctUntilChanged()
+
     override fun observeTask(taskId: Long): Flow<TaskDetail?> =
         store.state.map { s ->
             s.tasks.firstOrNull { it.id == taskId }?.let { task ->
@@ -76,7 +84,7 @@ class InMemoryTaskRepository(
 
     override suspend fun add(draft: NewTask): Long {
         val task = store.mutate { s ->
-            val listId = if (s.lists.any { it.id == draft.listId }) draft.listId else TaskList.INBOX_ID
+            val listId = s.existingListOrHome(draft.listId)
             val created = Task(
                 id = nextId(),
                 title = draft.title,
@@ -94,7 +102,7 @@ class InMemoryTaskRepository(
     override suspend fun update(task: Task) {
         val saved = store.mutate { s ->
             val stored = s.tasks.firstOrNull { it.id == task.id } ?: return@mutate s to null
-            val listId = if (s.lists.any { it.id == task.listId }) task.listId else TaskList.INBOX_ID
+            val listId = s.existingListOrHome(task.listId)
             val next = task.copy(listId = listId, createdAt = stored.createdAt, completedAt = stored.completedAt).normalised()
             s.copy(tasks = s.tasks.map { if (it.id == next.id) next else it }) to next
         }
@@ -124,8 +132,11 @@ class InMemoryTaskRepository(
                     val created = task.copy(id = nextId(), day = nextDay, createdAt = now, completedAt = null)
                     next = created
                     tasks = tasks + created
-                    steps = steps + s.steps.filter { it.taskId == taskId }
-                        .map { it.copy(id = nextId(), taskId = created.id, done = false) }
+                    val originals = s.steps.filter { it.taskId == taskId }
+                    val copyOf = originals.associate { it.id to nextId() }
+                    steps = steps + originals.map {
+                        it.copy(id = copyOf.getValue(it.id), taskId = created.id, done = false, parentId = it.parentId?.let(copyOf::getValue))
+                    }
                 }
             }
             s.copy(tasks = tasks, steps = steps) to (Completion(taskId, next?.id) to listOfNotNull(finished, next))
@@ -198,6 +209,6 @@ class InMemoryTaskRepository(
     }
 
     override suspend fun deleteStep(stepId: Long) {
-        store.mutate { s -> s.copy(steps = s.steps.filter { it.id != stepId }) to Unit }
+        store.mutate { s -> s.copy(steps = s.steps.filter { it.id != stepId && it.parentId != stepId }) to Unit }
     }
 }

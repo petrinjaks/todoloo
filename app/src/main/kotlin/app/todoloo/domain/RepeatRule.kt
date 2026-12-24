@@ -3,6 +3,13 @@ package app.todoloo.domain
 import java.time.DayOfWeek
 import java.time.LocalDate
 
+/** Ends a daily repeat after [days] calendar days, counted from and including [firstDay]. */
+data class RepeatLimit(val firstDay: LocalDate, val days: Int) {
+    init {
+        require(days >= 1) { "days must be at least 1, was $days" }
+    }
+}
+
 /** The choices offered in the "Repeats" row of the detail sheet, in display order. */
 enum class RepeatKind(val label: String) {
     NEVER("Never"),
