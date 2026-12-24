@@ -7,11 +7,18 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -208,9 +215,44 @@ class TaskDetailSheetKeyboardTest {
         assertTrue("the field is in view: $field", field.height > 0 && field.bottom <= node("Done")!!.boundsInRoot.top)
 
         focus("Get new photos")
+        val place = subtask("Get new photos").positionInRoot
         enter("Get new photos")
         assertTrue("and when it goes to the top", subtask(FIELD).boundsInRoot.height > 0)
         assertEquals(1, lines().indexOf(FIELD))
+        assertEquals("the sheet does not scroll to where the field was", place, subtask("Get new photos").positionInRoot)
+    }
+
+    @Test
+    fun `nothing is asked to scroll to where the field was when it goes to another line`() {
+        val viewModel = TaskDetailViewModel(container, id)
+        val asked = mutableListOf<Float>()
+        activity.setContent {
+            val state by viewModel.state.collectAsState()
+            Box(ScrollRequests { asked += it }) { if (state.loaded) Subtasks(state, viewModel) }
+        }
+        findComposeView()
+        focus("Get new photos")
+        asked.clear()
+
+        enter("Get new photos")
+        val line = subtask(FIELD).boundsInRoot
+        assertEquals(1, lines().indexOf(FIELD))
+        assertTrue("the new line is asked for", asked.isNotEmpty())
+        assertTrue("$asked should be in $line", asked.all { it >= line.top && it < line.bottom })
+    }
+
+    /** Tells [onRequest] the top of what is to be scrolled into view, in the window. */
+    private data class ScrollRequests(val onRequest: (Float) -> Unit) : ModifierNodeElement<ScrollRequestsNode>() {
+        override fun create() = ScrollRequestsNode(onRequest)
+        override fun update(node: ScrollRequestsNode) {
+            node.onRequest = onRequest
+        }
+    }
+
+    private class ScrollRequestsNode(var onRequest: (Float) -> Unit) : Modifier.Node(), BringIntoViewModifierNode {
+        override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+            boundsProvider()?.let { onRequest(childCoordinates.localToRoot(it.topLeft).y) }
+        }
     }
 
     @Test

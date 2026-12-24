@@ -308,7 +308,11 @@ class TaskDetailViewModel(
         saveSoon(stepId) { tasks.renameStep(stepId, title) }
     }
 
-    override fun deleteStep(stepId: Long) = write { tasks.deleteStep(stepId) }
+    override fun deleteStep(stepId: Long) {
+        // The step being typed stays where it is when the one after it goes.
+        if (newStepPlace.value.beforeId == stepId) placeAfter(stepId, state.value.steps)?.let(::typeStepAt)
+        write { tasks.deleteStep(stepId) }
+    }
 
     override fun typeStepAfter(stepId: Long) {
         val place = placeAfter(stepId, state.value.steps) ?: return

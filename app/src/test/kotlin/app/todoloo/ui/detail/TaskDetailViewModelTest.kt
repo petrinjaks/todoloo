@@ -519,6 +519,15 @@ class TaskDetailViewModelTest {
     }
 
     @Test
+    fun `a step being typed stays where it is when the one after it is deleted`() = test {
+        val vm = vm()
+        vm.typeStepAfter(100L)
+        vm.newStep = "Sign it"
+        vm.deleteStep(101L)
+        assertEquals(listOf("Get new photos", "|", "Pay the fee", "Book the appointment"), vm.lines())
+    }
+
+    @Test
     fun `when the step it was going under is deleted, a step being typed goes last`() = test {
         val vm = vm()
         vm.typeStepUnder(101L)

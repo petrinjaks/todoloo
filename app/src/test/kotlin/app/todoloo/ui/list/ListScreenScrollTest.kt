@@ -171,6 +171,16 @@ class ListScreenScrollTest {
             assertEquals("Task $top was $what", before, places())
         }
 
+        // Undo goes back one change, not to the first one since the list was scrolled.
+        val others = listOf(task(61), task(62))
+        show(tasks + others)
+        assertEquals("tasks were added", before, places())
+        show(after { null } + others)
+        assertFalse(inView("Task $top"))
+        show(tasks + others)
+        assertEquals("Task $top was deleted after that", before, places())
+        show(tasks)
+
         show(after { null })
         scrollBy(1_000f)
         val scrolled = places()

@@ -17,8 +17,8 @@ import androidx.compose.ui.Modifier
  * A lazy column that does not move what is in view when its [items] change:
  * - The first item in view that is still there stays exactly where it is.
  * - A column at its very top stays there, so that what joins above the first item is in view.
- * - When the items are what they were before, as after Undo, and nothing was scrolled in between,
- *   the column is back where it was, so that a row that had left the top is in view again.
+ * - When the items are what they were a few changes ago, as after Undo, and nothing was scrolled
+ *   since, the column is back where it was then, so that a row that had left the top is there again.
  *
  * [content] makes the column out of [items]. Every item has a key, and an item that moves to
  * another place gets another key, or the column would follow it there.
@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
 fun SteadyColumn(items: Any, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     val places = remember(state) { Places(items) }
     LaunchedEffect(places) {
-        snapshotFlow { state.isScrollInProgress }.collect { if (it) places.before = null }
+        snapshotFlow { state.isScrollInProgress }.collect { if (it) places.earlier.clear() }
     }
     DisposableEffect(places, items) {
         // Called after the change and before the column is laid out with it. A scroll that is
@@ -39,16 +39,18 @@ fun SteadyColumn(items: Any, state: LazyListState = rememberLazyListState(), con
     LazyColumn(Modifier.fillMaxSize(), state, content = content)
 }
 
-/** The [items] a column has now, and where it was [before] they first changed since it was scrolled. */
+/** The [items] a column has now, and where it was with those it had [earlier] since it was scrolled. */
 private class Places(var items: Any) {
-    var before: Place? = null
+    val earlier = ArrayDeque<Place>()
 
     fun keep(state: LazyListState, newItems: Any, content: LazyListScope.() -> Unit) {
         val index = state.firstVisibleItemIndex
         val offset = state.firstVisibleItemScrollOffset
-        val before = before ?: Place(items, index, offset).also { before = it }
+        earlier.addFirst(Place(items, index, offset))
+        if (earlier.size > MAX_EARLIER) earlier.removeLast()
+        val then = earlier.firstOrNull { it.items == newItems }
         when {
-            newItems == before.items -> state.requestScrollToItem(before.index, before.offset)
+            then != null -> state.requestScrollToItem(then.index, then.offset)
             index == 0 && offset == 0 -> state.requestScrollToItem(0)
             else -> {
                 val keys = Keys().apply(content)
@@ -60,6 +62,9 @@ private class Places(var items: Any) {
 }
 
 private class Place(val items: Any, val index: Int, val offset: Int)
+
+/** Undo goes one change back, which can reach the column as a few. */
+private const val MAX_EARLIER = 6
 
 /** Collects the keys of a column's items without making the items. */
 private class Keys : LazyListScope {

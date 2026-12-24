@@ -120,9 +120,9 @@ fun TaskRow(
     val side by remember { derivedStateOf { sign(offset.value) } }
     val past by remember { derivedStateOf { abs(offset.value) > width / 3f } }
 
-    // What the row showed when it was swiped away. Most rows are gone after that, but a list
-    // keeps a task that moved to tomorrow: the row comes back as soon as it shows the new day,
-    // or after a while if nothing changed because it could not be done.
+    // What the row showed when it was swiped away. The row is gone after that: a task that moved
+    // to another day has a new one there. It only comes back when it shows a change, or after a
+    // while if nothing changed because it could not be done.
     var swipedAway by remember { mutableStateOf<TaskRowModel?>(null) }
     LaunchedEffect(swipedAway, model) {
         val before = swipedAway ?: return@LaunchedEffect
