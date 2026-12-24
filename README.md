@@ -9,7 +9,8 @@ setting a day or a reminder takes one tap.
   <img src="docs/screenshots/detail.png" alt="The task detail sheet" width="240">
 </p>
 
-- **Private.** No account, no sync, no network permission. Tasks never leave the phone.
+- **Private.** No account, no sync, no network permission. The app never sends tasks
+  anywhere by itself.
 - **Days first.** Today shows what is due, plus anything unfinished from earlier days,
   tagged "from Fri".
 - **One-tap scheduling.** Type a task, tap a day chip, a time chip and a list chip.
@@ -46,6 +47,8 @@ To update, install the newer file over the old one. Your tasks stay.
   name and colour.
 - **Without a day:** such a task waits in its list. The list key beside the calendar key
   opens the lists with everything in them.
+- **Add to calendar:** in a task with a day. The phone's calendar app opens with the title,
+  time, notes and steps filled in, to be saved there. The repeat is not included.
 - **Settings:** on the Lists screen. Preset reminder times, backup, and whether
   reminders can fire on time.
 
@@ -73,6 +76,9 @@ is off for this app, so the export is the only backup.
 Four permissions: notifications, exact alarms (two, for different Android versions), and
 starting after a restart to set the alarms again. No network access, no analytics, no
 third-party services.
+
+"Add to calendar" needs no permission: it hands that one task to the calendar app, which
+may sync what is saved in it.
 
 ## Build
 

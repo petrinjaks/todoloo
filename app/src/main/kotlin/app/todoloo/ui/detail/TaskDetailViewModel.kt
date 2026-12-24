@@ -3,6 +3,7 @@ package app.todoloo.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
+import app.todoloo.domain.CalendarEvent
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
@@ -70,6 +71,9 @@ interface TaskDetailActions {
 
     /** Where the time picker starts when the task has no reminder: the next full hour. */
     fun suggestedTime(): LocalTime
+
+    /** The task as an event for a calendar app, with all that was typed so far; null without a day. */
+    suspend fun calendarEvent(): CalendarEvent?
 }
 
 /**
@@ -269,6 +273,11 @@ class TaskDetailViewModel(
 
     override fun suggestedTime(): LocalTime =
         LocalTime.now(container.clock).plusHours(1).truncatedTo(ChronoUnit.HOURS)
+
+    /** Takes its turn after the changes already made, so it has them. */
+    override suspend fun calendarEvent(): CalendarEvent? = writes.withLock {
+        tasks.observeTask(taskId).first()?.let { CalendarEvent.of(it, newStep, clock.zone) }
+    }
 
     /** The task's steps as stored now. */
     private suspend fun currentSteps(): List<Step> = tasks.observeTask(taskId).first()?.steps.orEmpty()

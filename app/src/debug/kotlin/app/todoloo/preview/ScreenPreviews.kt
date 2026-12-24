@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.CalendarEvent
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.RepeatKind
@@ -306,6 +307,7 @@ private object NoDetailActions : TaskDetailActions {
     override fun addStep(title: String): Boolean = false
     override fun deleteTask() = Unit
     override fun suggestedTime(): LocalTime = LocalTime.of(15, 0)
+    override suspend fun calendarEvent(): CalendarEvent? = null
 }
 
 private object NoSettingsActions : SettingsActions {

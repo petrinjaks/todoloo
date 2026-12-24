@@ -79,6 +79,7 @@ import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import java.time.LocalTime
 
 /**
@@ -93,7 +94,10 @@ fun TaskDetailRoute(
 ) {
     val container = LocalAppContainer.current
     val viewModel: TaskDetailViewModel = viewModel(key = "task-$taskId") { TaskDetailViewModel(container, taskId) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    // After a while in another app, such as the calendar, the state starts over as not loaded.
+    // Leaving that out keeps the open sheet as it was.
+    val loadedState = remember(viewModel) { viewModel.state.filter { it.loaded } }
+    val state by loadedState.collectAsStateWithLifecycle(remember(viewModel) { viewModel.state.value })
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestReminderChosen by rememberUpdatedState(onReminderChosen)
 
@@ -118,9 +122,9 @@ enum class DetailMode { Fields, PickDay, PickTime, ConfirmDelete }
 
 /**
  * The detail sheet: the title, editable in place;
- * Day, Reminder, Repeats and List as chip rows; the steps; the notes; and, fixed under
- * them, "Delete task" and "Done". Every change is saved as it is made; "Done", back and
- * a tap outside close it.
+ * Day (with "Add to calendar" when the task has one), Reminder, Repeats and List as chip
+ * rows; the steps; the notes; and, fixed under them, "Delete task" and "Done". Every
+ * change is saved as it is made; "Done", back and a tap outside close it.
  * The calendar, the time picker and the delete question replace the fields inside the
  * same sheet, and back returns from them to the fields.
  */
@@ -202,7 +206,7 @@ private fun Fields(
 ) {
     TitleField(state.taskId, state.title, actions::setTitle)
 
-    SheetLabel("Day")
+    DayLabel(hasDay = state.day != null, event = actions::calendarEvent)
     ChipRow {
         state.dayChips.forEach { chip ->
             Chip(chip.label, chip.selected, surface = ChipSurface.Panel, onClick = {
