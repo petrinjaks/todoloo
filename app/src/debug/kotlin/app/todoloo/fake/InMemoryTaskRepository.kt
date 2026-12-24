@@ -126,13 +126,11 @@ class InMemoryTaskRepository(
             var steps = s.steps
             var next: Task? = null
 
-            val rule = task.repeatRule
-            val day = task.day
-            if (rule != null && day != null) {
-                val nextDay = Recurrence.next(rule, day, today)
+            val nextDay = Recurrence.nextDay(task, today)
+            if (nextDay != null) {
                 val alreadyThere = tasks.any {
                     !it.isDone && it.title == task.title && it.listId == task.listId &&
-                        it.repeatRule == rule && it.day == nextDay
+                        it.repeatRule == task.repeatRule && it.day == nextDay
                 }
                 if (!alreadyThere) {
                     val created = task.copy(id = nextId(), day = nextDay, createdAt = now, completedAt = null)

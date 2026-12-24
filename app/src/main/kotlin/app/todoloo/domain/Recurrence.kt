@@ -10,7 +10,19 @@ import java.time.temporal.TemporalAdjusters
 object Recurrence {
 
     /**
-     * The day of the next occurrence after one is finished.
+     * The day of the occurrence that follows [task] when it is finished on [today]: see
+     * [next]. Null when there is none: the task has no rule or no day, or the next day
+     * would be after the last one of its [Task.repeatLimit].
+     */
+    fun nextDay(task: Task, today: LocalDate): LocalDate? {
+        val rule = task.repeatRule ?: return null
+        val day = task.day ?: return null
+        val lastDay = task.repeatLimit?.lastDay
+        return next(rule, day, today).takeIf { lastDay == null || !it.isAfter(lastDay) }
+    }
+
+    /**
+     * The day of the next occurrence after one is finished, for a rule without an end.
      *
      * [occurrenceDay] is the day of the occurrence being finished and [today] is the date
      * it is finished on. The result is the first day matching [rule] that is strictly

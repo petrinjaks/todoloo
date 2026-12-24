@@ -93,11 +93,7 @@ fun QuickAddBar(
                     }
                 }
                 if (state.timeChips.isNotEmpty()) {
-                    ChipRow(Modifier.padding(top = 8.dp)) {
-                        state.timeChips.forEach { chip ->
-                            Chip(chip.label, chip.selected, onClick = { onTimeOption(chip.option) }, surface = ChipSurface.Housing)
-                        }
-                    }
+                    OneLineChips(state.timeChips, onTimeOption, Modifier.padding(top = 8.dp))
                 }
                 state.passedLine?.let { line ->
                     DialText(
@@ -109,18 +105,24 @@ fun QuickAddBar(
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                ListChips(state.listChips, onListOption, Modifier.padding(top = 8.dp))
+                OneLineChips(state.listChips, onListOption, Modifier.padding(top = 8.dp), key = { it.option ?: "none" })
             }
         }
     }
 }
 
 /**
- * The list chips: one line that scrolls sideways, so the bar is as tall with many lists as
- * with two. The chosen list is kept in view.
+ * The reminder or the list chips: one line that scrolls sideways, so the bar is as tall with
+ * many lists as with two, and there is room for all rows on a short phone. The chosen one is
+ * kept in view.
  */
 @Composable
-private fun ListChips(chips: List<QuickAddChip<Long?>>, onOption: (Long?) -> Unit, modifier: Modifier = Modifier) {
+private fun <T> OneLineChips(
+    chips: List<QuickAddChip<T>>,
+    onOption: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    key: ((QuickAddChip<T>) -> Any)? = null,
+) {
     val chosen = chips.indexOfFirst { it.selected }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1)
     val reduce = rememberReduceMotion()
@@ -130,7 +132,7 @@ private fun ListChips(chips: List<QuickAddChip<Long?>>, onOption: (Long?) -> Uni
         horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
         modifier = modifier.fillMaxWidth(),
     ) {
-        items(chips, key = { it.option ?: "none" }) { chip ->
+        items(chips, key = key) { chip ->
             Chip(chip.label, chip.selected, onClick = { onOption(chip.option) }, surface = ChipSurface.Housing)
         }
     }

@@ -8,12 +8,26 @@ data class RepeatLimit(val firstDay: LocalDate, val days: Int) {
     init {
         require(days >= 1) { "days must be at least 1, was $days" }
     }
+
+    /** The last calendar day the task repeats on. */
+    val lastDay: LocalDate get() = firstDay.plusDays(days - 1L)
+
+    companion object {
+        /** What can be chosen; one day would not be a repeat. */
+        val CHOICES: IntRange = 2..365
+
+        /** What the choice starts at. */
+        const val DEFAULT_DAYS = 7
+    }
 }
 
 /** The choices offered in the "Repeats" row of the detail sheet, in display order. */
 enum class RepeatKind(val label: String) {
     NEVER("Never"),
     DAILY("Daily"),
+
+    /** The daily rule with a [RepeatLimit]. */
+    DAILY_FOR_N_DAYS("Daily for N days"),
     WEEKDAYS("Weekdays"),
     WEEKLY("Weekly"),
     MONTHLY("Monthly"),
@@ -128,7 +142,7 @@ sealed interface RepeatRule {
          */
         fun of(kind: RepeatKind, day: LocalDate, everyDays: Int = 2): RepeatRule? = when (kind) {
             RepeatKind.NEVER -> null
-            RepeatKind.DAILY -> Daily
+            RepeatKind.DAILY, RepeatKind.DAILY_FOR_N_DAYS -> Daily
             RepeatKind.WEEKDAYS -> Weekdays
             RepeatKind.WEEKLY -> Weekly(day.dayOfWeek)
             RepeatKind.MONTHLY -> Monthly(day.dayOfMonth)

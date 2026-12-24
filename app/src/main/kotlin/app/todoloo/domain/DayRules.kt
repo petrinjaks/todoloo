@@ -1,10 +1,12 @@
 package app.todoloo.domain
 
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 
 /**
  * Which tasks a day shows, in what order, and how a carried-over task is tagged.
@@ -61,6 +63,15 @@ object DayRules {
      * day on a future day.
      */
     fun moveLaterTarget(shownDay: LocalDate, today: LocalDate): LocalDate = maxOf(shownDay, today).plusDays(1)
+
+    /**
+     * The days offered as one tap, earliest first: today, tomorrow, in 2 days, in 3 days,
+     * the next Saturday and the next Monday, both after today. Days that coincide are one.
+     */
+    fun quickDays(today: LocalDate): List<LocalDate> =
+        ((0L..3L).map(today::plusDays) + QUICK_WEEKDAYS.map { today.with(TemporalAdjusters.next(it)) }).distinct().sorted()
+
+    private val QUICK_WEEKDAYS = listOf(DayOfWeek.SATURDAY, DayOfWeek.MONDAY)
 
     /**
      * Order within a day: tasks with a reminder time first, earliest first, then the rest

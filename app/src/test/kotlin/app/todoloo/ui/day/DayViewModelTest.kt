@@ -2,6 +2,8 @@ package app.todoloo.ui.day
 
 import androidx.lifecycle.SavedStateHandle
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.RepeatLimit
+import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.fake.FixedTodaySource
@@ -538,6 +540,19 @@ class DayViewModelTest {
 
         vm.selectDay(saturday.plusDays(3))
         assertEquals("Move to Wed 23", vm.state.value.moveLaterLabel)
+    }
+
+    @Test
+    fun `swiping a limited repeat moves the whole run before it begins, and only that day once it has`() = test {
+        val vm = viewModel()
+        for ((first, expected) in listOf(saturday to saturday.plusDays(1), saturday.minusDays(1) to saturday.minusDays(1))) {
+            val task = tasks().single { it.id == 11L }
+            container.tasks.update(task.copy(day = first, repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(first, days = 7)))
+            vm.moveLater(11L)
+            val moved = tasks().single { it.id == 11L }
+            assertEquals(saturday.plusDays(1), moved.day)
+            assertEquals(RepeatLimit(expected, days = 7), moved.repeatLimit)
+        }
     }
 
     @Test

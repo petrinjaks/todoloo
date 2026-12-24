@@ -333,7 +333,7 @@ class DayViewModel(
         val target = DayRules.moveLaterTarget(v.day, v.today)
         viewModelScope.launch {
             val task = tasks.getTask(taskId) ?: return@launch
-            tasks.update(task.copy(day = target))
+            tasks.update(task.movedTo(target, v.today))
         }
     }
 

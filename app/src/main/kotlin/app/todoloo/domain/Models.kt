@@ -25,7 +25,7 @@ data class Task(
     /** Time of the reminder on [day], or null for no reminder. */
     val reminderTime: LocalTime? = null,
     val repeatRule: RepeatRule? = null,
-    /** When a daily repeat ends, or null when it goes on for good. Stored only; nothing acts on it yet. */
+    /** When a daily repeat ends, or null when it goes on for good. */
     val repeatLimit: RepeatLimit? = null,
     /**
      * The task's place in the order set by hand, lowest first, shared by every screen.
@@ -37,6 +37,30 @@ data class Task(
     val completedAt: Instant? = null,
 ) {
     val isDone: Boolean get() = completedAt != null
+
+    /** Which choice of the "Repeats" row this task has. */
+    val repeatKind: RepeatKind
+        get() = when {
+            repeatRule == null -> RepeatKind.NEVER
+            repeatLimit != null -> RepeatKind.DAILY_FOR_N_DAYS
+            else -> repeatRule.kind
+        }
+
+    /**
+     * This task moved to [newDay], given that the current date is [today]. The repeat rule
+     * keeps its anchor: moving one occurrence does not change the rule. A limited repeat that
+     * has not begun moves as a whole, so it keeps its number of days. Once it has begun it
+     * keeps its last day. Only an occurrence moved to the first day or earlier brings the
+     * last day forward: one is finished already, so there are fewer left.
+     */
+    fun movedTo(newDay: LocalDate, today: LocalDate): Task {
+        val limit = repeatLimit ?: return copy(day = newDay)
+        val begins = maxOf(newDay, today)
+        val begun = limit.firstDay.isBefore(today) || day?.isAfter(limit.firstDay) == true
+        // Kept before the task's day, which is how a run that has begun is known.
+        val firstDay = if (begun) minOf(limit.firstDay, begins.minusDays(1)) else begins
+        return copy(day = newDay, repeatLimit = limit.copy(firstDay = firstDay))
+    }
 
     /**
      * This task with the invariants applied: the title trimmed, the reminder and repeat

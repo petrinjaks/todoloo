@@ -136,13 +136,12 @@ class RoomTaskRepository(
 
     /**
      * Creates the occurrence that follows [task] with its steps reset, or returns null when
-     * the task does not repeat or the occurrence already exists. Runs inside [complete]'s
+     * the task does not repeat (any more) or the occurrence already exists. Runs inside [complete]'s
      * transaction.
      */
     private suspend fun nextOccurrence(task: Task, today: LocalDate, now: Instant): Task? {
         val rule = task.repeatRule ?: return null
-        val day = task.day ?: return null
-        val nextDay = Recurrence.next(rule, day, today)
+        val nextDay = Recurrence.nextDay(task, today) ?: return null
         if (tasks.openOccurrenceExists(task.title, task.listId, rule.encode(), nextDay.toEpochDay())) return null
 
         val draft = task.copy(id = 0, day = nextDay, createdAt = now, completedAt = null)

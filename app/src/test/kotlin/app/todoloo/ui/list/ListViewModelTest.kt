@@ -1,5 +1,7 @@
 package app.todoloo.ui.list
 
+import app.todoloo.domain.RepeatLimit
+import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.fake.InMemoryAppContainer
@@ -135,6 +137,18 @@ class ListViewModelTest {
         assertEquals(saturday.plusDays(1), tasks().single { it.id == 19L }.day)
         assertEquals(saturday.plusDays(1), tasks().single { it.id == 12L }.day)
         assertTrue(vm.state.value.noDay.isEmpty())
+    }
+
+    @Test
+    fun `swiping a limited repeat that has not begun moves all of it`() = test {
+        val later = saturday.plusDays(10)
+        val bins = tasks().single { it.id == 17L }
+        container.tasks.update(bins.copy(day = later, repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(later, days = 3)))
+        listVm(SampleData.HOME).moveToTomorrow(17L)
+
+        val moved = tasks().single { it.id == 17L }
+        assertEquals(saturday.plusDays(1), moved.day)
+        assertEquals(RepeatLimit(saturday.plusDays(1), days = 3), moved.repeatLimit)
     }
 
     @Test

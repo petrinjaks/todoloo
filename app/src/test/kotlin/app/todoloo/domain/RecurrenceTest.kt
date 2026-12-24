@@ -1,9 +1,11 @@
 package app.todoloo.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 
 class RecurrenceTest {
@@ -146,6 +148,54 @@ class RecurrenceTest {
         check(RepeatRule.EveryNDays(10), "2026-12-25", "2026-12-25", "2027-01-04") // across the year end
         check(RepeatRule.EveryNDays(1), "2026-12-19", "2026-12-19", "2026-12-20")
         check(RepeatRule.EveryNDays(365), "2027-02-28", "2027-02-28", "2028-02-28")
+    }
+
+    /** A daily task on [day] whose run of [days] days begins on [firstDay]. */
+    private fun limited(day: String, firstDay: String, days: Int) = Task(
+        title = "Stretch",
+        day = d(day),
+        repeatRule = RepeatRule.Daily,
+        repeatLimit = RepeatLimit(d(firstDay), days),
+        createdAt = Instant.EPOCH,
+    )
+
+    @Test
+    fun `a limited repeat ends with its last day, whenever its occurrences are finished`() {
+        fun next(day: String, today: String) = Recurrence.nextDay(limited(day, firstDay = "2026-12-19", days = 3), d(today))
+        assertEquals(d("2026-12-20"), next("2026-12-19", today = "2026-12-19"))
+        assertEquals(d("2026-12-21"), next("2026-12-19", today = "2026-12-20")) // late
+        assertEquals(d("2026-12-21"), next("2026-12-20", today = "2026-12-19")) // early
+        assertNull(next("2026-12-21", today = "2026-12-21"))
+        assertNull(next("2026-12-19", today = "2026-12-21"))
+        assertNull(next("2026-12-21", today = "2026-12-19"))
+        assertNull(next("2026-12-19", today = "2027-02-01"))
+    }
+
+    @Test
+    fun `moving an occurrence of a limited repeat never gives it more days than were chosen`() {
+        fun run(day: String, firstDay: String, to: String): RepeatLimit =
+            limited(day, firstDay, days = 3).movedTo(d(to), today = d("2026-12-19")).repeatLimit!!
+        val from = { first: String -> RepeatLimit(d(first), days = 3) }
+        // Not begun: the whole run moves, but never to before today.
+        assertEquals(from("2026-12-20"), run("2026-12-29", firstDay = "2026-12-29", to = "2026-12-20"))
+        assertEquals(from("2026-12-20"), run("2026-12-19", firstDay = "2026-12-19", to = "2026-12-20"))
+        assertEquals(from("2026-12-19"), run("2026-12-29", firstDay = "2026-12-29", to = "2026-12-10"))
+        // Begun: the last day stays.
+        assertEquals(from("2026-12-18"), run("2026-12-18", firstDay = "2026-12-18", to = "2026-12-20"))
+        assertEquals(from("2026-12-19"), run("2026-12-20", firstDay = "2026-12-19", to = "2026-12-21"))
+        // The first one was finished early, and the second is moved to before the first.
+        assertEquals(from("2026-12-19"), run("2026-12-30", firstDay = "2026-12-29", to = "2026-12-20"))
+    }
+
+    @Test
+    fun `an occurrence moved back to the first day and on again leaves the run no longer than before`() {
+        val today = d("2026-12-19")
+        // Today's is finished, and the second is moved to today, then away again.
+        val second = limited("2026-12-20", firstDay = "2026-12-19", days = 3)
+        val back = second.movedTo(today, today)
+        assertEquals("two on one day, so one day less", d("2026-12-20"), back.repeatLimit!!.lastDay)
+        assertEquals(back.repeatLimit, back.movedTo(d("2026-12-20"), today).repeatLimit)
+        assertEquals(back.repeatLimit, back.movedTo(d("2026-12-29"), today).repeatLimit)
     }
 
     @Test

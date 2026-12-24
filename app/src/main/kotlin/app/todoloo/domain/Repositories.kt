@@ -69,8 +69,9 @@ interface TaskRepository {
 
     /**
      * Marks the task finished now. For a task with a repeat rule and a day, also creates
-     * the next occurrence on [Recurrence.next]: same title, notes, list, reminder time
-     * and rule, with a copy of the steps all set to not done. If an unfinished task with
+     * the next occurrence on [Recurrence.nextDay], unless a limited repeat is over: same
+     * title, notes, list, reminder time, rule and limit, with a copy of the steps all set to
+     * not done. If an unfinished task with
      * the same title, list, rule and day already exists, no second copy is made.
      *
      * Returns null when the task does not exist or is already finished.

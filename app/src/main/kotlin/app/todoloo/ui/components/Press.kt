@@ -6,12 +6,21 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -82,6 +91,40 @@ fun Modifier.dialClickable(
 )
 
 /**
+ * For a tappable key that can also be held: after [DialMotion.HOLD_START] calls [onRepeat]
+ * every [DialMotion.HOLD_STEP] while the finger stays, then [onEnd] once. The release of a
+ * hold is not a tap. A drag that scrolls ends the hold.
+ */
+@Composable
+fun Modifier.onHold(onRepeat: () -> Unit, onEnd: () -> Unit): Modifier {
+    val repeat by rememberUpdatedState(onRepeat)
+    val end by rememberUpdatedState(onEnd)
+    return pointerInput(Unit) {
+        // Seen before the key's own tap handling, which is inside this modifier.
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (goneWithin(DialMotion.HOLD_START)) return@awaitEachGesture
+            try {
+                do repeat() while (!goneWithin(DialMotion.HOLD_STEP, consume = true))
+            } finally {
+                end()
+            }
+        }
+    }
+}
+
+/** Whether the finger is lifted, or taken over by a scroll, within [millis]; [consume] keeps the lift from being a tap. */
+private suspend fun AwaitPointerEventScope.goneWithin(millis: Long, consume: Boolean = false): Boolean = try {
+    withTimeout(millis) {
+        val up = waitForUpOrCancellation(PointerEventPass.Initial)
+        if (consume) up?.consume()
+        true
+    }
+} catch (_: PointerEventTimeoutCancellationException) {
+    false
+}
+
+/**
  * True when the phone's "remove animations" setting is on (animator duration scale 0),
  * and in previews, which show the settled state. Motion in this app checks it and then
  * does not move at all.
@@ -110,6 +153,10 @@ object DialMotion {
 
     /** How long a finished row stays in place, struck through, before it moves to Done. */
     const val FINISH_HOLD = 380L
+
+    /** How long a key is held before it repeats, and how often it does then. */
+    const val HOLD_START = 400L
+    const val HOLD_STEP = 80L
 
     /** How long the undo bar stays. */
     const val UNDO_MILLIS = 5_000L

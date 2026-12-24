@@ -1,6 +1,7 @@
 package app.todoloo.ui.detail
 
 import app.todoloo.domain.RepeatKind
+import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
@@ -77,12 +78,12 @@ class TaskDetailViewModelTest {
         val state = vm().state.value
         assertTrue(state.loaded)
         assertEquals("Renew passport", state.title)
-        assertEquals(listOf("Today", "Tomorrow", "Mon 21", "Pick a day", "No day"), state.dayChips.map { it.label })
+        assertEquals(listOf("Today", "Tomorrow", "Mon 21", "Tue 22", "Sat 26", "Pick a day", "No day"), state.dayChips.map { it.label })
         assertEquals("Today", state.selectedDay())
         assertEquals(listOf("No reminder", "07:00", "14:55", "19:00", "Pick a time"), state.timeChips.map { it.label })
         assertEquals("No reminder", state.selectedTime().label)
         assertEquals(
-            listOf("Never", "Daily", "Weekdays", "Weekly", "Monthly", "Yearly", "Every N days"),
+            listOf("Never", "Daily", "Daily for N days", "Weekdays", "Weekly", "Monthly", "Yearly", "Every N days"),
             state.repeatChips.map { it.label },
         )
         assertEquals("Never", state.repeatChips.single { it.selected }.label)
@@ -250,12 +251,13 @@ class TaskDetailViewModelTest {
         val vm = vm()
         vm.chooseRepeat(RepeatKind.EVERY_N_DAYS)
         assertEquals(RepeatRule.EveryNDays(2), task(SampleData.RENEW_PASSPORT).repeatRule)
-        assertEquals("Every 2 days", vm.state.value.everyDaysLabel)
+        assertEquals(2, vm.state.value.everyDays)
         vm.setEveryDays(3)
         assertEquals(RepeatRule.EveryNDays(3), task(SampleData.RENEW_PASSPORT).repeatRule)
         vm.setEveryDays(0)
         assertEquals(RepeatRule.EveryNDays(1), task(SampleData.RENEW_PASSPORT).repeatRule)
-        assertEquals("Every day", vm.state.value.everyDaysLabel)
+        assertEquals(1, vm.state.value.everyDays)
+        assertEquals(listOf("Every day", "Every 2 days"), listOf(1, 2).map(TaskDetailUiState::everyDaysLabel))
         vm.chooseRepeat(RepeatKind.NEVER)
         assertNull(task(SampleData.RENEW_PASSPORT).repeatRule)
         assertNull(vm.state.value.everyDays)
@@ -268,6 +270,80 @@ class TaskDetailViewModelTest {
         vm.setEveryDays(5)
         assertEquals(RepeatRule.Daily, task(SampleData.RENEW_PASSPORT).repeatRule)
         assertNull(vm.state.value.everyDays)
+    }
+
+    /** The end of the task's repeat, and how the sheet says it. */
+    private fun TaskDetailViewModel.limit(): Pair<RepeatLimit, String> =
+        state.value.repeatLimit!!.let { it to state.value.limitLabel(it, it.days) }
+
+    @Test
+    fun `daily for N days starts at a week that includes the task's day, and has a stepper`() = test {
+        val vm = vm()
+        vm.chooseRepeat(RepeatKind.DAILY_FOR_N_DAYS)
+        assertEquals(RepeatRule.Daily, task(SampleData.RENEW_PASSPORT).repeatRule)
+        assertEquals(RepeatLimit(saturday, 7) to "For 7 days, until Fri 25", vm.limit())
+        assertEquals("Daily for N days", vm.state.value.repeatChips.single { it.selected }.label)
+
+        vm.setRepeatDays(2)
+        assertEquals(RepeatLimit(saturday, 2) to "For 2 days, until tomorrow", vm.limit())
+        vm.setRepeatDays(1)
+        assertEquals("one day would not repeat", 2, vm.limit().first.days)
+        vm.setRepeatDays(1_000)
+        assertEquals(RepeatLimit(saturday, 365) to "For 365 days, until 18 Dec 2027", vm.limit())
+        vm.chooseRepeat(RepeatKind.DAILY_FOR_N_DAYS)
+        assertEquals("choosing it again changes nothing", 365, vm.limit().first.days)
+    }
+
+    @Test
+    fun `a daily repeat without an end can be chosen before and after one with an end`() = test {
+        val vm = vm()
+        vm.chooseRepeat(RepeatKind.DAILY)
+        assertNull(vm.state.value.repeatLimit)
+        vm.setRepeatDays(5)
+        assertNull("nothing to set without an end", task(SampleData.RENEW_PASSPORT).repeatLimit)
+        vm.chooseRepeat(RepeatKind.DAILY_FOR_N_DAYS)
+        assertEquals(7, vm.limit().first.days)
+        vm.chooseRepeat(RepeatKind.DAILY)
+        assertEquals(RepeatRule.Daily, task(SampleData.RENEW_PASSPORT).repeatRule)
+        assertNull(task(SampleData.RENEW_PASSPORT).repeatLimit)
+        assertEquals("Daily", vm.state.value.repeatChips.single { it.selected }.label)
+    }
+
+    @Test
+    fun `daily for N days counts from today on a carried-over task and on one without a day`() = test {
+        for (id in listOf(carried, noDayTask)) {
+            val vm = vm(id)
+            vm.chooseRepeat(RepeatKind.DAILY_FOR_N_DAYS)
+            assertEquals(RepeatLimit(saturday, 7), vm.limit().first)
+        }
+        assertEquals("the task itself stays where it was", saturday.minusDays(1), task(carried).day)
+        assertEquals(saturday, task(noDayTask).day)
+    }
+
+    @Test
+    fun `choosing another day before the run begins moves all of it, later only that occurrence`() = test {
+        val vm = vm()
+        vm.chooseRepeat(RepeatKind.DAILY_FOR_N_DAYS)
+        vm.tapDay("Mon 21")
+        assertEquals(RepeatLimit(saturday.plusDays(2), 7) to "For 7 days, until 27 Dec", vm.limit())
+
+        container.tasks.complete(SampleData.RENEW_PASSPORT)
+        val second = vm(container.store.state.value.tasks.maxOf { it.id })
+        assertEquals(saturday.plusDays(3), task(second.taskId).day)
+        second.pickDay(saturday.plusDays(5))
+        assertEquals("the last day stays", RepeatLimit(saturday.plusDays(2), 7), second.limit().first)
+    }
+
+    @Test
+    fun `moving the first occurrence once its day has passed does not make the run longer`() = test {
+        val vm = vm()
+        val begun = RepeatLimit(saturday.minusDays(1), 7)
+        container.tasks.update(
+            task(SampleData.RENEW_PASSPORT).copy(day = begun.firstDay, repeatRule = RepeatRule.Daily, repeatLimit = begun),
+        )
+        vm.tapDay("Today")
+        assertEquals(saturday, task(SampleData.RENEW_PASSPORT).day)
+        assertEquals(begun, vm.limit().first)
     }
 
     @Test

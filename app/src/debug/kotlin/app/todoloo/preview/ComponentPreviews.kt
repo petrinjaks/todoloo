@@ -172,7 +172,7 @@ fun SheetPreview() {
                 SheetTitle("Renew passport")
                 SheetLabel("Day")
                 ChipRow {
-                    listOf("Today", "Tomorrow", "Mon 21", "Pick a day", "No day").forEachIndexed { i, label ->
+                    listOf("Today", "Tomorrow", "Mon 21", "Tue 22", "Sat 26", "Pick a day", "No day").forEachIndexed { i, label ->
                         Chip(label, selected = i == 0, onClick = {}, surface = ChipSurface.Panel)
                     }
                 }
@@ -184,7 +184,7 @@ fun SheetPreview() {
                 }
                 SheetLabel("Repeats")
                 ChipRow {
-                    RepeatKind.entries.filter { it != RepeatKind.EVERY_N_DAYS }.forEach { kind ->
+                    RepeatKind.entries.forEach { kind ->
                         Chip(kind.label, selected = kind == RepeatKind.NEVER, onClick = {}, surface = ChipSurface.Panel)
                     }
                 }

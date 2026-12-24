@@ -192,10 +192,10 @@ class ListViewModel(
     }
 
     override fun moveToTomorrow(taskId: Long) {
-        val tomorrow = todayFlow.value.plusDays(1)
+        val today = todayFlow.value
         viewModelScope.launch {
             val task = tasks.getTask(taskId) ?: return@launch
-            tasks.update(task.copy(day = tomorrow))
+            tasks.update(task.movedTo(today.plusDays(1), today))
         }
     }
 
