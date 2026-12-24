@@ -179,17 +179,8 @@ class TaskDetailViewModel(
         }
     }
 
-    /**
-     * The repeat rule keeps its anchor: moving one occurrence does not change the rule. A
-     * limited repeat keeps its last day too, once it has begun; moving its first occurrence
-     * before that moves the whole run, so "7 days" chosen before the day still means 7.
-     */
-    override fun pickDay(day: LocalDate) = editThen({ task ->
-        val today = todayFlow.value
-        val limit = task.repeatLimit
-        val notBegun = limit != null && !limit.firstDay.isBefore(today) && task.day?.isAfter(limit.firstDay) == false
-        task.copy(day = day, repeatLimit = if (notBegun) limit.copy(firstDay = maxOf(day, today)) else limit)
-    }) { _, saved -> answerPick(saved, announce = false) }
+    override fun pickDay(day: LocalDate) =
+        editThen({ it.movedTo(day, todayFlow.value) }) { _, saved -> answerPick(saved, announce = false) }
 
     override fun chooseTime(option: TimeOption) {
         when (option) {
@@ -214,7 +205,7 @@ class TaskDetailViewModel(
             day.isBefore(today) && !DayRules.reminderHasPassed(today, time, clock) -> today
             else -> day
         }
-        task.copy(day = newDay, reminderTime = time)
+        task.movedTo(newDay, today).copy(reminderTime = time)
     }) { _, saved -> answerPick(saved, announce = true) }
 
     override fun chooseRepeat(kind: RepeatKind) = edit { task ->

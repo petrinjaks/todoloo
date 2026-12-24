@@ -336,7 +336,12 @@ private fun DaysStepper(n: Int, range: IntRange, label: (Int) -> String, onChang
         StepKey(KeyGlyph.Minus, "Fewer days", by = -1)
         Spacer(Modifier.width(8.dp))
         StepKey(KeyGlyph.Plus, "More days", by = 1)
-        DialText(label(shown()), DialType.Chip, modifier = Modifier.padding(start = 14.dp))
+        DialText(
+            text = label(shown()),
+            style = DialType.Chip,
+            maxLines = 2,
+            modifier = Modifier.padding(start = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
