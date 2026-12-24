@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.CollectionInfo
@@ -68,7 +72,7 @@ data class DayMark(
  * day. Swiping sideways changes the month too. Today is yellow, as on the day keys;
  * [selected] (when it is not today) is ink. The days in [marks] have their dots under the
  * key, on the panel, where every list colour can be told apart.
- * Tapping a day calls [onPick]. [onCancel] adds a "Cancel" chip under the grid.
+ * Tapping a day calls [onPick], and the "Cancel" chip under the grid [onCancel].
  */
 @Composable
 fun DialCalendar(
@@ -76,10 +80,11 @@ fun DialCalendar(
     selected: LocalDate?,
     marks: Map<LocalDate, DayMark>,
     onPick: (LocalDate) -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    onCancel: (() -> Unit)? = null,
 ) {
-    val pager = rememberPagerState(initialPage = pageOf(selected ?: today)) { PAGE_COUNT }
+    val opensOn = pageOf(selected ?: today)
+    val pager = key(opensOn) { rememberPagerState(initialPage = opensOn) { PAGE_COUNT } }
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val numbers = remember(measurer) { List(31) { measurer.measure("${it + 1}", DialType.Row) } }
     // The months on either side are laid out once the sheet has slid in: opening it takes
@@ -89,8 +94,9 @@ fun DialCalendar(
         delay(OPENING_MILLIS)
         neighbours = 1
     }
+    val tabStops = remember { TabStops() }
     Column(modifier.fillMaxWidth()) {
-        MonthHeader(pager)
+        MonthHeader(pager, tabStops)
         Row(Modifier.fillMaxWidth()) {
             val monday = remember { LocalDate.ofEpochDay(0).with(TemporalAdjusters.nextOrSame(Formats.firstDayOfWeek)) }
             for (i in 0 until 7) {
@@ -111,12 +117,18 @@ fun DialCalendar(
             beyondViewportPageCount = neighbours,
             pageSpacing = 14.dp,
         ) { page ->
-            MonthDays(monthOf(page), today, selected, marks, numbers, onPick)
+            MonthDays(monthOf(page), today, selected, marks, numbers, onPick, tabStops)
         }
-        if (onCancel != null) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
-                Chip("Cancel", selected = false, onClick = onCancel, surface = ChipSurface.Panel)
-            }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
+            Chip(
+                "Cancel",
+                selected = false,
+                onClick = onCancel,
+                modifier = Modifier
+                    .focusRequester(tabStops.cancel)
+                    .focusProperties { previous = tabStops.day(monthOf(pager.currentPage).with(TemporalAdjusters.lastDayOfMonth())) },
+                surface = ChipSurface.Panel,
+            )
         }
     }
 }
@@ -132,9 +144,22 @@ private fun pageOf(day: LocalDate): Int = day.getLong(ChronoField.PROLEPTIC_MONT
 /** The first day of the month on [page]. */
 private fun monthOf(page: Int): LocalDate = LocalDate.of(page / 12, page % 12 + 1, 1)
 
+/**
+ * How the Tab key of a keyboard gets into and out of the month in view. Left to itself it
+ * would go on through all the months and never come to "Cancel".
+ */
+private class TabStops {
+    val nextMonth = FocusRequester()
+    val cancel = FocusRequester()
+    private val days = HashMap<LocalDate, FocusRequester>()
+
+    /** For the first and the last [day] of a month. */
+    fun day(day: LocalDate): FocusRequester = days.getOrPut(day) { FocusRequester() }
+}
+
 /** The month and year that [pager] shows, and the keys that move it by a month. */
 @Composable
-private fun MonthHeader(pager: PagerState) {
+private fun MonthHeader(pager: PagerState, tabStops: TabStops) {
     val scope = rememberCoroutineScope()
     val reduce = rememberReduceMotion()
 
@@ -160,7 +185,14 @@ private fun MonthHeader(pager: PagerState) {
         )
         GlyphKey(KeyGlyph.Previous, "Previous month", onClick = { move(-1) }, fill = DialColors.Housing)
         Spacer(Modifier.width(8.dp))
-        GlyphKey(KeyGlyph.Next, "Next month", onClick = { move(1) }, fill = DialColors.Housing)
+        GlyphKey(
+            KeyGlyph.Next, "Next month",
+            onClick = { move(1) },
+            modifier = Modifier
+                .focusRequester(tabStops.nextMonth)
+                .focusProperties { next = tabStops.day(monthOf(pager.currentPage)) },
+            fill = DialColors.Housing,
+        )
     }
 }
 
@@ -176,6 +208,7 @@ private fun MonthDays(
     marks: Map<LocalDate, DayMark>,
     numbers: List<TextLayoutResult>,
     onPick: (LocalDate) -> Unit,
+    tabStops: TabStops,
 ) {
     Column(Modifier.fillMaxWidth().height(WeekHeight * WEEKS)) {
         val last = first.with(TemporalAdjusters.lastDayOfMonth())
@@ -193,6 +226,11 @@ private fun MonthDays(
                             mark = marks[day],
                             onClick = { onPick(day) },
                             modifier = Modifier.weight(1f),
+                            keyModifier = when (day) {
+                                first -> Modifier.focusRequester(tabStops.day(day)).focusProperties { previous = tabStops.nextMonth }
+                                last -> Modifier.focusRequester(tabStops.day(day)).focusProperties { next = tabStops.cancel }
+                                else -> Modifier
+                            },
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -217,24 +255,25 @@ private fun CalendarDay(
     mark: DayMark?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    keyModifier: Modifier = Modifier,
 ) {
     val fill = when {
         isToday -> DialColors.Signal
         isSelected -> DialColors.Ink
-        else -> DialColors.Panel
+        else -> null
     }
     val text = if (isSelected && !isToday) DialColors.Panel else DialColors.Ink
     Box(
         modifier = modifier.height(WeekHeight).drawBehind {
             val key = Offset(size.width / 2, KeySize.toPx() / 2)
-            drawCircle(fill, radius = KeySize.toPx() / 2, center = key)
+            if (fill != null) drawCircle(fill, radius = minOf(KeySize.toPx(), size.width) / 2, center = key)
             drawText(number, text, topLeft = key - Offset(number.size.width / 2f, number.size.height / 2f))
             if (mark != null) drawDots(mark.dots, Offset(key.x, (KeySize + 2.dp + DotSize / 2).toPx()))
         },
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(
-            Modifier
+            keyModifier
                 .size(KeySize)
                 .clip(CircleShape)
                 .dialClickable(role = Role.Button, onClick = onClick)

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +13,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -21,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.test.platform.app.InstrumentationRegistry
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.ListColors
 import org.junit.After
@@ -48,7 +53,7 @@ import java.time.LocalDate
 class DialCalendarTest {
 
     private val today: LocalDate = LocalDate.of(2026, 12, 19)
-    private val selected: LocalDate = LocalDate.of(2026, 12, 24)
+    private var selected: LocalDate by mutableStateOf(LocalDate.of(2026, 12, 24))
     private val marks = mapOf(
         today to DayMark(listOf(0, 6, null), "open tasks in Home, Car and without a list"),
         selected to DayMark(listOf(7), "open tasks in Boat"),
@@ -111,6 +116,20 @@ class DialCalendarTest {
     }
 
     @Test
+    fun `it goes to the month of the selected day when that changes, as when a picked day lapses`() {
+        swipe(from = 300f, to = 60f)
+        selected = LocalDate.of(2026, 12, 25)
+        settle()
+        assertNotNull("the same month: it stays where it was moved to", heading("January 2027"))
+        selected = LocalDate.of(2027, 3, 1)
+        settle()
+        assertNotNull(heading("March 2027"))
+        tap("Next month")
+        settle()
+        assertNotNull(heading("April 2027"))
+    }
+
+    @Test
     fun `the calendar is as high in a month of four weeks as in one of six`() {
         val cancel = nodes().single { it.text() == "Cancel" }.boundsInRoot
         repeat(2) { tap("Next month"); settle() }
@@ -120,6 +139,34 @@ class DialCalendarTest {
         assertNotNull("May 2027 starts on a Saturday", heading("May 2027"))
         assertEquals(cancel, nodes().single { it.text() == "Cancel" }.boundsInRoot)
         assertTrue(day("Monday 31 May")!!.boundsInRoot.bottom < cancel.top)
+    }
+
+    @Test
+    fun `the Tab key goes through the days in view and on to Cancel, and back to the month keys`() {
+        // Keys and days take the focus only while a keyboard is used.
+        closeActivity()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        openCalendar()
+        controller.windowFocusChanged(true)
+        tap("Next month")
+        settle()
+        assertTrue(day("Next month")!!.config[SemanticsActions.RequestFocus].action!!())
+
+        val forward = List(32) { pressTab() }
+        assertEquals(listOf("Friday 1 January", "Sunday 31 January", "Cancel"), listOf(forward[0], forward[30], forward[31]))
+        val back = List(32) { pressTab(KeyEvent.META_SHIFT_ON) }
+        assertEquals(listOf("Sunday 31 January", "Friday 1 January", "Next month"), listOf(back[0], back[30], back[31]))
+        assertNotNull(heading("January 2027"))
+    }
+
+    /** Presses Tab and returns what has the focus then. */
+    private fun pressTab(meta: Int = 0): String? {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            composeView.dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_TAB, 0, meta))
+        }
+        settle()
+        return nodes().singleOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }?.let { it.spoken() ?: it.text() }
     }
 
     @Test
@@ -157,6 +204,15 @@ class DialCalendarTest {
         )
         val unmarked = day("Friday 25 December")!!.boundsInRoot
         assertEquals(DialColors.Panel, drawn.under(unmarked, 0f))
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h720dp-mdpi")
+    fun `in a very narrow window no day is drawn over the one before it`() {
+        val todayKey = day("Saturday 19 December, today, open tasks in Home, Car and without a list")!!.boundsInRoot
+        val drawn = draw()
+        assertEquals(DialColors.Signal, drawn.at(todayKey.center.x - 12, todayKey.center.y))
+        assertEquals(DialColors.Signal, drawn.at(todayKey.center.x + 12, todayKey.center.y))
     }
 
     private fun draw(): Bitmap = Bitmap.createBitmap(composeView.width, composeView.height, Bitmap.Config.ARGB_8888)
