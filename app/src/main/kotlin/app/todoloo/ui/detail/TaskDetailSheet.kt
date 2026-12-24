@@ -1,7 +1,6 @@
 package app.todoloo.ui.detail
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
@@ -88,7 +89,7 @@ fun TaskDetailRoute(
     val container = LocalAppContainer.current
     val viewModel: TaskDetailViewModel = viewModel(key = "task-$taskId") { TaskDetailViewModel(container, taskId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestReminderChosen by rememberUpdatedState(onReminderChosen)
 
     LaunchedEffect(state.missing) {
@@ -100,7 +101,7 @@ fun TaskDetailRoute(
     }
     // A destroyed activity (a rotation, or one the system will restore) brings the sheet back.
     DisposableEffect(viewModel) {
-        onDispose { if (activity?.isDestroyed != true) viewModel.sheetClosed() }
+        onDispose { if (lifecycle.currentState != Lifecycle.State.DESTROYED) viewModel.sheetClosed() }
     }
     if (state.loaded && !state.missing) {
         TaskDetailSheet(state, viewModel, onClose)

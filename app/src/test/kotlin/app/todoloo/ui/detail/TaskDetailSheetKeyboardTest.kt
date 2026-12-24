@@ -37,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
 
@@ -48,8 +49,12 @@ class TaskDetailSheetKeyboardTest {
     private val scroll = ScrollState(0)
     private val container = InMemoryAppContainer.preview()
     private val id = SampleData.RENEW_PASSPORT
-    private lateinit var activity: ComponentActivity
+    private lateinit var controller: ActivityController<ComponentActivity>
+    private val activity get() = controller.get()
     private lateinit var composeView: View
+
+    /** Whether [showRoute]'s sheet is open. */
+    private var open by mutableStateOf(true)
 
     @Before
     fun openSheet() {
@@ -62,7 +67,7 @@ class TaskDetailSheetKeyboardTest {
                 SampleData.REFERENCE_DAY,
             )
         }
-        activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         // With "remove animations" on, the sheet is in its place at once.
         Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         activity.setContent {
@@ -119,30 +124,53 @@ class TaskDetailSheetKeyboardTest {
 
     @Test
     fun `a step that was typed but not added is there after a picker, and is added when the sheet closes`() {
-        var open by mutableStateOf(true)
-        activity.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                if (open) TaskDetailRoute(id, onClose = { open = false }, onReminderChosen = {})
-            }
-        }
-        findComposeView()
+        showRoute()
         val before = stepTitles()
+        typeStep("Buy stamps")
 
-        val field = checkNotNull(node("Add a step", field = true)?.config?.getOrNull(SemanticsActions.SetText)?.action)
-        assertTrue(field(AnnotatedString("Buy stamps")))
-        settle()
         click("Pick a time")
         click("Cancel")
-        assertEquals(
-            "Buy stamps",
-            node("Add a step", field = true)?.config?.getOrNull(SemanticsProperties.EditableText)?.text,
-        )
+        assertEquals("Buy stamps", typedStep())
         assertEquals("a step is not added while it is being typed", before, stepTitles())
         click("Done")
 
         assertFalse(open)
         assertEquals(before + "Buy stamps", stepTitles())
     }
+
+    @Test
+    fun `a step that was typed but not added is there after a rotation, and is added once`() {
+        showRoute()
+        val before = stepTitles()
+        typeStep("Buy stamps")
+
+        controller.recreate()
+        showRoute()
+        assertEquals("Buy stamps", typedStep())
+        assertEquals("a rotation does not add the step", before, stepTitles())
+        click("Done")
+
+        assertEquals(before + "Buy stamps", stepTitles())
+    }
+
+    /** The sheet as the app shows it, with its own view model, until it is closed. */
+    private fun showRoute() {
+        activity.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                if (open) TaskDetailRoute(id, onClose = { open = false }, onReminderChosen = {})
+            }
+        }
+        findComposeView()
+    }
+
+    private fun typeStep(title: String) {
+        val setText = checkNotNull(node("Add a step", field = true)?.config?.getOrNull(SemanticsActions.SetText)?.action)
+        assertTrue(setText(AnnotatedString(title)))
+        settle()
+    }
+
+    private fun typedStep(): String? =
+        node("Add a step", field = true)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
 
     private fun stepTitles(): List<String> =
         runBlocking { container.tasks.observeTask(id).first()!!.steps.map { it.title } }
