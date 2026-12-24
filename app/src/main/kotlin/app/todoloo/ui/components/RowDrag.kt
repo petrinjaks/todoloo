@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -53,12 +54,12 @@ interface DragRow {
     val steps: List<StepUi>
 }
 
-/** Puts the task [id] right after the task [beside], or right before it. */
+/** Puts the task [id] right after the task [beside], or right before it, as long as they are in one group. */
 private data class Move(val id: Long, val beside: Long, val after: Boolean) {
     fun <T : DragRow> on(rows: List<T>): List<T> {
         val from = rows.indexOfFirst { it.key.id == id }
         val other = rows.indexOfFirst { it.key.id == beside }
-        if (from < 0 || other < 0) return rows
+        if (from < 0 || other < 0 || !rows[from].key.isBeside(rows[other].key)) return rows
         val to = if (after) (if (other > from) other else other + 1) else (if (other > from) other - 1 else other)
         return if (to == from) rows else Moved(rows, from, to)
     }
@@ -91,7 +92,7 @@ class RowDrag internal constructor(
     density: Density,
 ) {
     /** The rows as they are stored, one list for each panel whose rows can be dragged. */
-    internal var panels: List<List<DragRow>> = emptyList()
+    private var panels: List<List<DragRow>> = emptyList()
     internal var haptics: HapticFeedback? = null
     internal var reduce = false
     internal var onReorder: (taskId: Long, toId: Long) -> Unit = { _, _ -> }
@@ -133,15 +134,31 @@ class RowDrag internal constructor(
     fun stepIn(row: DragRow): StepDrag? =
         step.drag?.takeIf { stepRow == row.key && it.lines == row.steps.toLines() }
 
-    /** To be called when the stored rows have changed: forgets what they have by now. */
-    internal fun forgetStored() {
-        if (lifted != null && rowOf(lifted) == null) {
-            // The held task was finished or deleted elsewhere.
-            down = false
-            lifted = null
+    /** To be called with the stored rows when they have changed, before the column is laid out with them. */
+    internal fun show(panels: List<List<DragRow>>) {
+        val held = lifted
+        val before = if (down && held != null) arranged(panelOf(held).orEmpty()) else emptyList()
+        this.panels = panels
+        when {
+            // The held task was finished, deleted or moved to another day.
+            held != null && rowOf(held) == null -> {
+                down = false
+                lifted = null
+                move = null
+            }
+            down && held != null && move != null -> move = moveAmong(before, held)
+            // They have what was dropped.
+            panels.all { arranged(it) === it } -> move = null
         }
-        if (!down && panels.all { arranged(it) === it }) move = null
         if (step.drag != null) step.shown(rowOf(stepRow)?.steps.orEmpty().toLines())
+    }
+
+    /** What leaves the [held] row where it was in [before], next to one that is still there. */
+    private fun moveAmong(before: List<DragRow>, held: RowKey): Move? {
+        val there = panelOf(held).orEmpty().mapNotNullTo(HashSet()) { row -> row.key.takeIf { it != held && held.isBeside(it) } }
+        val place = before.indexOfFirst { it.key == held }
+        return before.take(place).lastOrNull { it.key in there }?.let { Move(held.id, it.key.id, after = true) }
+            ?: before.drop(place + 1).firstOrNull { it.key in there }?.let { Move(held.id, it.key.id, after = false) }
     }
 
     /** For the [lifted] row: it is not drawn in its place, but kept to be drawn by [over]. */
@@ -232,9 +249,16 @@ class RowDrag internal constructor(
     /** Moves the row by one place, down when [down] and otherwise up, without a finger. */
     fun moveByOne(key: RowKey, down: Boolean) {
         val rows = panelOf(key) ?: return
+        // Not again before the rows have the new order.
+        if (rows === movedByOne) return
         val beside = rows.getOrNull(rows.indexOfFirst { it.key == key } + (if (down) 1 else -1))?.key
-        if (key.isBeside(beside)) onReorder(key.id, beside!!.id)
+        if (beside == null || !key.isBeside(beside)) return
+        movedByOne = rows
+        onReorder(key.id, beside.id)
     }
+
+    /** The rows when [moveByOne] was last used. */
+    private var movedByOne: List<DragRow>? = null
 
     /** The task whose place the moved one takes, or null when that is its own. */
     private fun placeTakenBy(move: Move): Long? {
@@ -368,8 +392,12 @@ fun rememberRowDrag(
     val reduce = rememberReduceMotion()
     val layer = rememberGraphicsLayer()
     val drag = remember(list, density) { RowDrag(list, scope, layer, density) }
+    // Before the effect of the column, which looks for what is in view among the rows in their new order.
+    DisposableEffect(drag, panels) {
+        drag.show(panels)
+        onDispose {}
+    }
     SideEffect {
-        drag.panels = panels
         drag.haptics = haptics
         drag.reduce = reduce
         drag.onReorder = onReorder

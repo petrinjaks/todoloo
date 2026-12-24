@@ -335,6 +335,45 @@ class DragToReorderTest {
     }
 
     @Test
+    fun `a held task stays between the same ones when the one it was dragged past is finished`() {
+        click("All")
+        hold("Water the plants")
+        moveBy(-110f)
+        assertEquals(listOf("Call the supplier", "Water the plants", "Send the revised offer"), shownOf(storedToday()).take(3))
+        runBlocking { container.tasks.complete(11) }
+        settle()
+        val order = listOf("Call the supplier", "Water the plants", "Pick up parcel", "Renew passport")
+        assertEquals(order, shownOf(order))
+        lift()
+        assertEquals(order, storedToday())
+        assertEquals(order, shownOf(order))
+    }
+
+    @Test
+    fun `a task that gets another day while it is held goes there, and others can still be dragged`() {
+        click("Lists")
+        click("All")
+        hold("Take the bins out")
+        moveBy(-50f)
+        runBlocking { container.tasks.update(container.tasks.getTask(17)!!.copy(day = today)) }
+        awaitUntil { shownOf(listOf("Take the bins out", "Order printer paper")).first() == "Take the bins out" }
+        moveBy(-50f)
+        lift()
+        val order = listOf("Call the supplier", "Send the revised offer", "Water the plants", "Renew passport", "Take the bins out", "Order printer paper")
+        assertEquals(order, shownOf(order))
+
+        hold("Call the supplier")
+        moveBy(50f)
+        runBlocking { container.tasks.update(container.tasks.getTask(11)!!.copy(day = today.plusDays(1))) }
+        awaitUntil { shownOf(order).indexOf("Send the revised offer") > 2 }
+        settle()
+        val then = listOf("Call the supplier", "Water the plants", "Renew passport", "Take the bins out", "Order printer paper", "Send the revised offer")
+        assertEquals("the one it was dragged past does not take it along", then, shownOf(order))
+        lift()
+        assertEquals(then, shownOf(order))
+    }
+
+    @Test
     fun `two tasks dragged one after the other are both where they were dropped`() {
         click("All")
         hold("Call the supplier")
@@ -408,7 +447,10 @@ class DragToReorderTest {
     fun `TalkBack can move a task up and down`() {
         click("All")
         assertEquals(listOf("Move to tomorrow", "Delete", "Move down"), spokenActions("Call the supplier"))
-        speak("Call the supplier", "Move down")
+        val down = await("Call the supplier").config[SemanticsActions.CustomActions].single { it.label == "Move down" }
+        assertTrue(down.action() && down.action())
+        settle()
+        assertEquals("only once before it shows", "Call the supplier", storedToday()[1])
         speak("Pick up parcel", "Move up")
         val order = listOf("Send the revised offer", "Pick up parcel", "Call the supplier", "Water the plants", "Renew passport")
         assertEquals(order, storedToday())

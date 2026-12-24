@@ -50,7 +50,6 @@ fun SteadyColumn(
     if (drag == null) {
         LazyColumn(Modifier.fillMaxSize(), state, content = content)
     } else {
-        LaunchedEffect(drag, items) { drag.forgetStored() }
         Box(
             Modifier.fillMaxSize().pointerInput(drag) {
                 detectHoldAndDrag(onHold = { drag.hold(it.y) }, onDrag = { drag.dragTo(it.y) }, onEnd = drag::end)
