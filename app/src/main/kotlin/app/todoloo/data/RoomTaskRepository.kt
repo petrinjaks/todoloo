@@ -3,6 +3,7 @@ package app.todoloo.data
 import androidx.room.withTransaction
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
+import app.todoloo.domain.HandOrder
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
@@ -13,6 +14,7 @@ import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
+import app.todoloo.domain.reordered
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -95,6 +97,7 @@ class RoomTaskRepository(
                 listId = existingListOrHome(draft.listId),
                 day = draft.day,
                 reminderTime = draft.reminderTime,
+                position = spacingOutIfFull { HandOrder.between(tasks.lastPosition(), null) },
                 createdAt = now(),
             ).normalised()
             task.copy(id = tasks.insert(TaskEntity.from(task)))
@@ -105,9 +108,10 @@ class RoomTaskRepository(
 
     override suspend fun update(task: Task) {
         val saved = db.withTransaction {
-            val stored = tasks.get(task.id) ?: return@withTransaction null
+            val stored = getPlaced(task.id) ?: return@withTransaction null
             val next = task.copy(
                 listId = existingListOrHome(task.listId),
+                position = stored.position,
                 createdAt = Instant.ofEpochMilli(stored.createdAt),
                 completedAt = stored.completedAt?.let(Instant::ofEpochMilli),
             ).normalised()
@@ -115,6 +119,46 @@ class RoomTaskRepository(
             next
         }
         saved?.let(scheduler::sync)
+    }
+
+    override suspend fun reorder(taskId: Long, toId: Long) {
+        if (taskId == toId) return
+        db.withTransaction {
+            if (getPlaced(taskId) == null || getPlaced(toId) == null) return@withTransaction
+            val position = spacingOutIfFull {
+                val task = tasks.get(taskId)!!.toDomain()
+                val to = tasks.get(toId)!!.toDomain()
+                val place = to.position!!
+                // Next to one of several open tasks at the same position there is no room either.
+                val others = tasks.openCountAt(place) - (if (task.position == place && !task.isDone) 1 else 0)
+                when {
+                    others > 1 -> null
+                    DayRules.dayOrder.compare(task, to) < 0 -> HandOrder.between(place, tasks.positionAfter(place))
+                    else -> HandOrder.between(tasks.positionBefore(place), place)
+                }
+            }
+            tasks.setPositions(listOf(TaskPosition(taskId, position)))
+        }
+    }
+
+    /** The stored task, after all tasks were given a position if it had none. */
+    private suspend fun getPlaced(taskId: Long): TaskEntity? {
+        val stored = tasks.get(taskId)
+        if (stored == null || stored.position != null) return stored
+        spaceOut()
+        return tasks.get(taskId)
+    }
+
+    /** What [find] finds, if need be after making room between all tasks. */
+    private suspend fun spacingOutIfFull(find: suspend () -> Int?): Int =
+        find() ?: run {
+            spaceOut()
+            checkNotNull(find()) { "There is no room between spaced out tasks" }
+        }
+
+    private suspend fun spaceOut() {
+        val positions = HandOrder.spacedOut(tasks.all().map { it.toDomain() })
+        tasks.setPositions(positions.map { (id, position) -> TaskPosition(id, position) })
     }
 
     override suspend fun complete(taskId: Long): Completion? {
@@ -182,7 +226,7 @@ class RoomTaskRepository(
 
     override suspend fun delete(taskId: Long): TaskDetail? {
         val deleted = db.withTransaction {
-            val task = tasks.get(taskId) ?: return@withTransaction null
+            val task = getPlaced(taskId) ?: return@withTransaction null
             val detail = TaskDetail(task.toDomain(), steps.forTask(taskId).map { it.toDomain() })
             tasks.delete(taskId)
             detail
@@ -232,6 +276,11 @@ class RoomTaskRepository(
 
     override suspend fun setStepDone(stepId: Long, done: Boolean) {
         if (done) steps.tick(stepId) else steps.untick(stepId)
+    }
+
+    override suspend fun reorderStep(stepId: Long, toId: Long) = db.withTransaction {
+        val all = steps.taskOf(stepId)?.let { steps.forTask(it) }.orEmpty().map { it.toDomain() }
+        for ((id, position) in all.reordered(stepId, toId)) steps.setPosition(id, position)
     }
 
     override suspend fun deleteStep(stepId: Long) {

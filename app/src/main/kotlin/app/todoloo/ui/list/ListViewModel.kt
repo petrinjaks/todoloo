@@ -52,6 +52,10 @@ interface ListActions {
 
     /** Swipe left: the task is deleted, finished or not. */
     fun delete(taskId: Long)
+
+    /** A task or a step was dragged to the place of another one; see [app.todoloo.domain.TaskRepository.reorder]. */
+    fun reorder(taskId: Long, toId: Long)
+    fun reorderStep(stepId: Long, toId: Long)
     fun toggleDone()
 
     /** Saves the list's name and its colour number; a blank name is ignored. */
@@ -199,6 +203,14 @@ class ListViewModel(
 
     override fun delete(taskId: Long) {
         viewModelScope.launch { container.undo.delete(taskId) }
+    }
+
+    override fun reorder(taskId: Long, toId: Long) {
+        viewModelScope.launch { tasks.reorder(taskId, toId) }
+    }
+
+    override fun reorderStep(stepId: Long, toId: Long) {
+        viewModelScope.launch { tasks.reorderStep(stepId, toId) }
     }
 
     override fun toggleDone() {

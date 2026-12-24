@@ -155,6 +155,7 @@ fun TaskDetailSheet(
             DetailMode.Fields -> Fields(
                 state = state,
                 actions = actions,
+                scroll = scrollState,
                 onPickDay = { focusManager.clearFocus(); mode = DetailMode.PickDay },
                 onPickTime = { focusManager.clearFocus(); mode = DetailMode.PickTime },
             )
@@ -183,13 +184,14 @@ fun TaskDetailSheet(
 private fun Fields(
     state: TaskDetailUiState,
     actions: TaskDetailActions,
+    scroll: ScrollState,
     onPickDay: () -> Unit,
     onPickTime: () -> Unit,
 ) {
     DisposableEffect(actions) { onDispose { actions.saveTypedNow() } }
 
     TitleField(state.taskId, state.title, actions::setTitle)
-    Subtasks(state, actions)
+    Subtasks(state, actions, scroll)
 
     DayLabel(hasDay = state.day != null, event = actions::calendarEvent)
     ChipRow {

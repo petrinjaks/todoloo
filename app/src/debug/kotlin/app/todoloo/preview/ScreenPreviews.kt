@@ -268,6 +268,8 @@ private object NoListActions : ListActions {
     override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveToTomorrow(taskId: Long) = Unit
     override fun delete(taskId: Long) = Unit
+    override fun reorder(taskId: Long, toId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
     override fun toggleDone() = Unit
     override fun editList(name: String, colour: Int) = Unit
     override fun deleteList() = Unit
@@ -298,6 +300,7 @@ private object NoDetailActions : TaskDetailActions {
     override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun renameStep(stepId: Long, title: String) = Unit
     override fun deleteStep(stepId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
     override var newStep: String = ""
     override fun typeStepAfter(stepId: Long) = Unit
     override fun typeStepUnder(stepId: Long) = Unit

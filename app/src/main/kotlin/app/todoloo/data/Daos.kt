@@ -93,6 +93,22 @@ interface TaskDao {
     @Query("UPDATE tasks SET completedAt = :completedAt WHERE id = :taskId")
     suspend fun setCompletedAt(taskId: Long, completedAt: Long?)
 
+    /** The highest position, or null when no task has one. */
+    @Query("SELECT MAX(position) FROM tasks")
+    suspend fun lastPosition(): Int?
+
+    @Query("SELECT MAX(position) FROM tasks WHERE position < :position")
+    suspend fun positionBefore(position: Int): Int?
+
+    @Query("SELECT MIN(position) FROM tasks WHERE position > :position")
+    suspend fun positionAfter(position: Int): Int?
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE completedAt IS NULL AND position = :position")
+    suspend fun openCountAt(position: Int): Int
+
+    @Update(entity = TaskEntity::class)
+    suspend fun setPositions(positions: List<TaskPosition>)
+
     @Query("UPDATE tasks SET listId = :toListId WHERE listId = :fromListId")
     suspend fun moveAll(fromListId: Long, toListId: Long)
 
@@ -112,6 +128,9 @@ interface StepDao {
     @Query("SELECT * FROM steps WHERE taskId = :taskId ORDER BY position, id")
     suspend fun forTask(taskId: Long): List<StepEntity>
 
+    @Query("SELECT taskId FROM steps WHERE id = :stepId")
+    suspend fun taskOf(stepId: Long): Long?
+
     @Query("SELECT * FROM steps")
     suspend fun all(): List<StepEntity>
 
@@ -124,6 +143,9 @@ interface StepDao {
     /** Makes room for a step at [position]. */
     @Query("UPDATE steps SET position = position + 1 WHERE taskId = :taskId AND position >= :position")
     suspend fun moveDownFrom(taskId: Long, position: Int)
+
+    @Query("UPDATE steps SET position = :position WHERE id = :stepId")
+    suspend fun setPosition(stepId: Long, position: Int)
 
     @Query("UPDATE steps SET title = :title WHERE id = :stepId")
     suspend fun rename(stepId: Long, title: String)

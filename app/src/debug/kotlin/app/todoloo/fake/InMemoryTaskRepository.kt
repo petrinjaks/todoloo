@@ -2,6 +2,7 @@ package app.todoloo.fake
 
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
+import app.todoloo.domain.HandOrder
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
@@ -13,6 +14,7 @@ import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
+import app.todoloo.domain.reordered
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -85,7 +87,9 @@ class InMemoryTaskRepository(
         store.state.value.tasks.filter { !it.isDone && it.day != null && it.reminderTime != null }
 
     override suspend fun add(draft: NewTask): Long {
-        val task = store.mutate { s ->
+        val task = store.mutate { state ->
+            fun MemoryState.lastPosition() = HandOrder.between(tasks.mapNotNull { it.position }.maxOrNull(), null)
+            val s = if (state.lastPosition() == null) state.spacedOut() else state
             val listId = s.existingListOrHome(draft.listId)
             val created = Task(
                 id = nextId(),
@@ -93,6 +97,7 @@ class InMemoryTaskRepository(
                 listId = listId,
                 day = draft.day,
                 reminderTime = draft.reminderTime,
+                position = s.lastPosition(),
                 createdAt = clock.instant(),
             ).normalised()
             s.copy(tasks = s.tasks + created) to created
@@ -102,13 +107,52 @@ class InMemoryTaskRepository(
     }
 
     override suspend fun update(task: Task) {
-        val saved = store.mutate { s ->
+        val saved = store.mutate { state ->
+            val s = state.placed(task.id)
             val stored = s.tasks.firstOrNull { it.id == task.id } ?: return@mutate s to null
-            val listId = s.existingListOrHome(task.listId)
-            val next = task.copy(listId = listId, createdAt = stored.createdAt, completedAt = stored.completedAt).normalised()
+            val next = task.copy(
+                listId = s.existingListOrHome(task.listId),
+                position = stored.position,
+                createdAt = stored.createdAt,
+                completedAt = stored.completedAt,
+            ).normalised()
             s.copy(tasks = s.tasks.map { if (it.id == next.id) next else it }) to next
         }
         saved?.let(scheduler::sync)
+    }
+
+    override suspend fun reorder(taskId: Long, toId: Long) {
+        if (taskId == toId) return
+        store.mutate { state ->
+            if (setOf(taskId, toId).any { id -> state.tasks.none { it.id == id } }) return@mutate state to Unit
+            val placed = state.placed(taskId).placed(toId)
+            val s = if (placed.positionAt(taskId, toId) == null) placed.spacedOut() else placed
+            val position = checkNotNull(s.positionAt(taskId, toId))
+            s.copy(tasks = s.tasks.map { if (it.id == taskId) it.copy(position = position) else it }) to Unit
+        }
+    }
+
+    /** The position that takes the task to where [toId] is, or null when there is no room. */
+    private fun MemoryState.positionAt(taskId: Long, toId: Long): Int? {
+        val task = tasks.first { it.id == taskId }
+        val to = tasks.first { it.id == toId }
+        val place = to.position!!
+        if (tasks.count { it.id != taskId && !it.isDone && it.position == place } > 1) return null
+        val others = tasks.mapNotNull { it.position }
+        return if (DayRules.dayOrder.compare(task, to) < 0) {
+            HandOrder.between(place, others.filter { it > place }.minOrNull())
+        } else {
+            HandOrder.between(others.filter { it < place }.maxOrNull(), place)
+        }
+    }
+
+    /** With a position for every task, if the task [taskId] has none. */
+    private fun MemoryState.placed(taskId: Long): MemoryState =
+        if (tasks.any { it.id == taskId && it.position == null }) spacedOut() else this
+
+    private fun MemoryState.spacedOut(): MemoryState {
+        val positions = HandOrder.spacedOut(tasks)
+        return copy(tasks = tasks.map { it.copy(position = positions.getValue(it.id)) })
     }
 
     override suspend fun complete(taskId: Long): Completion? {
@@ -168,7 +212,8 @@ class InMemoryTaskRepository(
     }
 
     override suspend fun delete(taskId: Long): TaskDetail? {
-        val deleted = store.mutate { s ->
+        val deleted = store.mutate { state ->
+            val s = state.placed(taskId)
             val task = s.tasks.firstOrNull { it.id == taskId } ?: return@mutate s to null
             val (own, others) = s.steps.partition { it.taskId == taskId }
             s.copy(tasks = s.tasks - task, steps = others) to TaskDetail(task, own.sortedBy { it.position })
@@ -225,6 +270,14 @@ class InMemoryTaskRepository(
     override suspend fun setStepDone(stepId: Long, done: Boolean) {
         store.mutate { s ->
             s.copy(steps = s.steps.map { if (it.id == stepId || (done && it.parentId == stepId)) it.copy(done = done) else it }) to Unit
+        }
+    }
+
+    override suspend fun reorderStep(stepId: Long, toId: Long) {
+        store.mutate { s ->
+            val taskId = s.steps.firstOrNull { it.id == stepId }?.taskId
+            val positions = s.steps.filter { it.taskId == taskId }.sortedBy { it.position }.reordered(stepId, toId)
+            s.copy(steps = s.steps.map { step -> positions[step.id]?.let { step.copy(position = it) } ?: step }) to Unit
         }
     }
 

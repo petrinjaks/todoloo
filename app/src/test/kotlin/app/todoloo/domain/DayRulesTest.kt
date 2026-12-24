@@ -86,7 +86,20 @@ class DayRulesTest {
     }
 
     @Test
-    fun `reminders come first by time and the rest follow in the order added`() {
+    fun `tasks have the order set by hand, after those from before there was one`() {
+        val old = listOf(task(4, today, LocalTime.of(7, 0)), task(1, today))
+        val placed = listOf(
+            task(5, today).copy(position = -10),
+            task(3, today).copy(position = 20),
+            // At one place, the one added first is first, whatever their reminders.
+            task(2, today, LocalTime.of(20, 0)).copy(position = 30),
+            task(6, today, LocalTime.of(6, 0)).copy(position = 30),
+        )
+        assertEquals(old + placed, (placed + old).reversed().sortedWith(DayRules.dayOrder))
+    }
+
+    @Test
+    fun `without an order set by hand, reminders come first by time and the rest follow in the order added`() {
         val plainEarly = task(1, today)
         val late = task(2, today, LocalTime.of(19, 0))
         val plainLate = task(3, today)

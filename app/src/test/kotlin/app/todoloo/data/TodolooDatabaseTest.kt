@@ -60,6 +60,22 @@ class TodolooDatabaseTest {
     }
 
     @Test
+    fun `the order set by hand survives closing and reopening the database file`() = runBlocking {
+        val first = DataModule(context, clock, RecordingReminderScheduler())
+        val ids = listOf("A", "B", "C").map { first.tasks.add(NewTask(it, day = today)) }
+        val steps = listOf("One", "Two", "Three").map { first.tasks.addStep(ids[0], it) }
+        first.tasks.reorder(ids[2], toId = ids[0])
+        first.tasks.reorderStep(steps[0], toId = steps[1])
+        first.database.close()
+
+        val second = DataModule(context, clock, RecordingReminderScheduler())
+        val rows = second.tasks.observeOpenForDay(today, today).first()
+        assertEquals(listOf("C", "A", "B"), rows.map { it.task.title })
+        assertEquals(listOf("Two", "One", "Three"), rows[1].steps.map { it.title })
+        second.database.close()
+    }
+
+    @Test
     fun `Home exists from the first query`() = runBlocking {
         val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
         val home = data.database.lists().all().single()

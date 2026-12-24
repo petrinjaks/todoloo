@@ -155,6 +155,8 @@ internal object NoDayActions : DayActions {
     override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveLater(taskId: Long) = Unit
     override fun delete(taskId: Long) = Unit
+    override fun reorder(taskId: Long, toId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit

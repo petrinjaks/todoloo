@@ -74,13 +74,17 @@ object DayRules {
     private val QUICK_WEEKDAYS = listOf(DayOfWeek.SATURDAY, DayOfWeek.MONDAY)
 
     /**
-     * Order within a day: tasks with a reminder time first, earliest first, then the rest
-     * in the order they were added.
+     * Order within a day: the one set by hand, see [Task.position]. Tasks from before there was
+     * one have no position until the first change to one of them. They come first, in the order
+     * they had: those with a reminder time, earliest first, then the rest as they were added.
      */
     val dayOrder: Comparator<Task> = Comparator { a, b ->
-        val ta = a.reminderTime
-        val tb = b.reminderTime
+        val pa = a.position
+        val pb = b.position
+        val ta = a.reminderTime.takeIf { pa == null }
+        val tb = b.reminderTime.takeIf { pb == null }
         when {
+            pa != pb -> compareValues(pa, pb)
             ta != null && tb == null -> -1
             ta == null && tb != null -> 1
             ta != null && tb != null && ta != tb -> ta.compareTo(tb)
@@ -92,7 +96,7 @@ object DayRules {
 
 /** The three sections of a list screen. */
 data class ListSections(
-    /** Unfinished tasks without a day, in the order they were added. */
+    /** Unfinished tasks without a day, in [DayRules.dayOrder]. */
     val noDay: List<TaskRow>,
     /** Unfinished tasks with a day: earliest day first, then [DayRules.dayOrder]. */
     val scheduled: List<TaskRow>,
@@ -104,7 +108,7 @@ data class ListSections(
             val (finished, open) = rows.partition { it.task.isDone }
             val (withDay, withoutDay) = open.partition { it.task.day != null }
             return ListSections(
-                noDay = withoutDay.sortedWith(compareBy<TaskRow> { it.task.createdAt }.thenBy { it.task.id }),
+                noDay = withoutDay.sortedWith(compareBy(DayRules.dayOrder) { it.task }),
                 scheduled = withDay.sortedWith(
                     compareBy<TaskRow> { it.task.day }.thenComparing({ it.task }, DayRules.dayOrder),
                 ),

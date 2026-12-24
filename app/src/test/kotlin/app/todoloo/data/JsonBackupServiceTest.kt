@@ -94,8 +94,9 @@ class JsonBackupServiceTest {
         later()
         val limited = tasks.add(NewTask("In no list, daily for a week", listId = null, day = today))
         tasks.update(
-            tasks.getTask(limited)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(today, days = 7), position = 3),
+            tasks.getTask(limited)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = RepeatLimit(today, days = 7)),
         )
+        tasks.reorder(limited, toId = carried)
         // The step above is stored last, so its id is higher than that of the step under it.
         val under = tasks.addStep(limited, "Under the other")
         val above = tasks.addStep(limited, "Above")
@@ -109,6 +110,9 @@ class JsonBackupServiceTest {
         deleteEverything()
         insertAll(changed)
     }
+
+    private suspend fun DataModule.todayTitles(): List<String> =
+        tasks.observeOpenForDay(today, today).first().map { it.task.title }
 
     private suspend fun DataModule.exportText(): String {
         val out = ByteArrayOutputStream()
@@ -133,6 +137,7 @@ class JsonBackupServiceTest {
         val summary = target.importText(text)
 
         assertEquals(original, target.snapshot())
+        assertEquals("the order set by hand", source.todayTitles(), target.todayTitles())
         val reminders = original.tasks.count { !it.isDone && it.day != null && it.reminderTime != null }
         assertEquals(BackupSummary(original.lists.size, original.tasks.size, original.steps.size, reminders), summary)
         assertEquals(1, scheduler.rescheduleAllCalls)

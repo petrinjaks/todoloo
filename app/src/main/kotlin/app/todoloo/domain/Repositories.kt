@@ -56,16 +56,24 @@ interface TaskRepository {
     /**
      * Creates a task and returns its id. The title is trimmed; a blank title throws
      * [IllegalArgumentException]. A reminder time without a day is dropped. A list that
-     * does not exist becomes Home; no list stays no list.
+     * does not exist becomes Home; no list stays no list. The task goes last in the order
+     * set by hand.
      */
     suspend fun add(draft: NewTask): Long
 
     /**
      * Saves every field of an existing task, applying the invariants on [Task] and
-     * replacing a list that does not exist with Home. `createdAt` and `completedAt` in [task]
-     * are ignored: the stored values are kept. Unknown ids are ignored.
+     * replacing a list that does not exist with Home. `createdAt`, `completedAt` and `position`
+     * in [task] are ignored: the stored values are kept. Unknown ids are ignored.
      */
     suspend fun update(task: Task)
+
+    /**
+     * Moves a task in the order set by hand to where the task [toId] is: right after it when
+     * the task was before it, otherwise right before it. All other tasks stay in the order they
+     * are in, whatever their list or day. Unknown ids are ignored.
+     */
+    suspend fun reorder(taskId: Long, toId: Long)
 
     /**
      * Marks the task finished now. For a task with a repeat rule and a day, also creates
@@ -113,6 +121,13 @@ interface TaskRepository {
      * the step itself. The task is never finished by this.
      */
     suspend fun setStepDone(stepId: Long, done: Boolean)
+
+    /**
+     * Moves a step, with the steps under it, to where the step [toId] beside it is: right after
+     * it when the step was before it, otherwise right before it. Ignored unless both are
+     * directly under the same step, or both directly under the same task.
+     */
+    suspend fun reorderStep(stepId: Long, toId: Long)
 
     /** Deletes the step and the steps under it. */
     suspend fun deleteStep(stepId: Long)
