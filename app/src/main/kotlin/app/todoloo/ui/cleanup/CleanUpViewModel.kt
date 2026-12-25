@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -27,15 +28,28 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
     /** What to ask, until it is answered or put off until the next start. */
     val question: StateFlow<CleanUpQuestion?> = _question.asStateFlow()
 
+    private val mayAsk = MutableStateFlow(false)
+
     init {
         launchCleanUp {
             delay(ASK_AFTER_MILLIS)
-            _question.value = container.cleanUp.question()
-            if (_question.value == null) {
+            val question = container.cleanUp.question()
+            if (question == null) {
                 delay(DELETE_AFTER_MILLIS)
                 container.cleanUp.run()
+            } else if (mayAsk.value) {
+                _question.value = question
+            } else {
+                mayAsk.first { it }
+                // Read again: tasks can have been changed until now, or the choice made in Settings.
+                _question.value = container.cleanUp.question()
             }
         }
+    }
+
+    /** Whether there is room for the question on the screen. It waits until there is. */
+    fun setMayAsk(mayAsk: Boolean) {
+        this.mayAsk.value = mayAsk
     }
 
     /** A clean-up that fails, on a phone without free storage for example, must not end the app at each start. */

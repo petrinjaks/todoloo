@@ -108,19 +108,19 @@ class TodolooDatabaseTest {
     }
 
     @Test
-    fun `a damaged choice deletes and asks nothing`() = runBlocking {
+    fun `a damaged choice deletes nothing`() = runBlocking {
         val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
         data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
         clock.advanceSeconds(4_000L * 24 * 60 * 60)
-        for (chosen in listOf("true", "yes")) {
+        for ((after, chosen) in listOf("3 DAYS" to "true", "3 DAYS" to "yes", "90_DAYS" to "yes")) {
             data.database.settings().putAll(
                 listOf(
-                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, "3 DAYS"),
+                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, after),
                     SettingEntity(SettingKeys.DELETE_FINISHED_AFTER_CHOSEN, chosen),
                 ),
             )
-            assertEquals(null, data.cleanUp.question())
-            assertEquals(0, data.cleanUp.run())
+            assertEquals("$after, $chosen", 0, data.cleanUp.run())
+            assertEquals("$after, $chosen", if (after == "90_DAYS") 1 else null, data.cleanUp.question()?.due?.get(DeleteFinishedAfter.DAYS_90)?.size)
         }
         data.database.close()
     }

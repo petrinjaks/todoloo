@@ -1,6 +1,7 @@
 package app.todoloo.ui.cleanup
 
 import android.database.sqlite.SQLiteFullException
+import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -96,9 +97,10 @@ class CleanUpAtStartTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
     }
 
-    private fun startApp() {
+    private fun startApp(saved: Bundle? = null) {
         closeApp()
-        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup().also { controller = it }
+        val started = Robolectric.buildActivity(ComponentActivity::class.java).also { controller = it }
+        if (saved == null) started.setup() else started.setup(saved)
         show(started.get())
     }
 
@@ -218,14 +220,11 @@ class CleanUpAtStartTest {
 
     @Test
     fun `when one more task has become due by a change, it is asked again with the new number`() {
-        val finished = clock.now.minus(200, ChronoUnit.DAYS)
-        runBlocking {
-            container.tasks.restore(TaskDetail(Task(200, "Old, no day", createdAt = finished, completedAt = finished), emptyList()))
-        }
+        storeOldTaskWithoutDay()
         startApp()
         idle(400)
         waitUntilReady()
-        runBlocking { container.tasks.update(container.tasks.getTask(200)!!.copy(day = SampleData.REFERENCE_DAY)) }
+        giveItADay()
         // The second tap of a double tap, before the new number shows.
         val delete = action("Delete 2 tasks")
         repeat(2) { assertTrue(delete()) }
@@ -313,16 +312,62 @@ class CleanUpAtStartTest {
     }
 
     @Test
-    fun `the question waits until an open task is closed`() {
+    fun `the question waits until an open task is closed, and counts then`() {
+        storeOldTaskWithoutDay()
         startApp()
         idle(50)
         tap("Pick up parcel")
         idle(1_000)
         assertNotNull(node("Delete task"))
         assertNull(node(TITLE))
+        giveItADay()
         tap("Done")
         idle(500)
         assertNotNull(node(TITLE))
+        assertNotNull(node("Delete 3 tasks"))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `the question does not come over a sheet that was open when the app was closed in the background`() {
+        startApp()
+        idle(400)
+        waitUntilReady()
+        tap("Not now")
+        tap("Lists")
+        tap("Settings")
+        tap("Delete finished tasks after")
+        val saved = Bundle()
+        checkNotNull(controller).saveInstanceState(saved)
+
+        startApp(saved)
+        idle(5_000)
+        assertNotNull("the sheet is open again", node("Save"))
+        assertNull(node(TITLE))
+        repeat(2) {
+            back()
+            assertNull(node(TITLE))
+        }
+        back()
+        assertNotNull("on the day screen", node("Delete 2 tasks"))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `a choice in Settings while the question waits is the answer`() {
+        startApp()
+        idle(50)
+        tap("Lists")
+        tap("Settings")
+        tap("Delete finished tasks after")
+        tap("1 year")
+        waitUntilReady()
+        tap("Save")
+        back()
+        back()
+        idle(5_000)
+        assertNotNull(node("Pick up parcel"))
+        assertNull(node(TITLE))
         assertEquals(setOf(40L, 100L, 101L), old())
     }
 
@@ -368,6 +413,15 @@ class CleanUpAtStartTest {
         tap("Save")
         assertNull(node("Save"))
         assertTrue(container.store.state.value.deleteFinishedAfterChosen)
+    }
+
+    private fun storeOldTaskWithoutDay() = runBlocking {
+        val finished = clock.now.minus(200, ChronoUnit.DAYS)
+        container.tasks.restore(TaskDetail(Task(200, "Old, no day", createdAt = finished, completedAt = finished), emptyList()))
+    }
+
+    private fun giveItADay() = runBlocking {
+        container.tasks.update(container.tasks.getTask(200)!!.copy(day = SampleData.REFERENCE_DAY))
     }
 
     private fun back() {

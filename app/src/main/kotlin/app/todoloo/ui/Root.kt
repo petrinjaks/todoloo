@@ -56,6 +56,10 @@ fun TodolooRoot(
     val container = LocalAppContainer.current
     val cleanUp: CleanUpViewModel = viewModel { CleanUpViewModel(container) }
     val question by cleanUp.question.collectAsStateWithLifecycle()
+    // Only on the day screen, and not over an open task: a second tap on the button of the question
+    // lands on what is below it, and that must not be a sheet that deletes or replaces something.
+    val mayAsk = nav.top == Screen.Day && nav.openTask == null
+    LaunchedEffect(mayAsk) { cleanUp.setMayAsk(mayAsk) }
 
     LaunchedEffect(requestedDay) {
         if (requestedDay != null) {
@@ -96,8 +100,7 @@ fun TodolooRoot(
                 )
                 Screen.Settings -> SettingsRoute(onBack = back, onRemindersRestored = askForNotifications)
             }
-            // Not over an open task. It waits until that is closed.
-            question?.takeIf { nav.openTask == null }?.let { asked ->
+            question?.takeIf { mayAsk }?.let { asked ->
                 CleanUpSheet(asked, onChoose = { cleanUp.choose(asked, it) }, onNotNow = cleanUp::notNow)
             }
             nav.openTask?.let { taskId ->
