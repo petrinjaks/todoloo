@@ -3,8 +3,11 @@ package app.todoloo.fake
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.CleanUp
+import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.FinishSound
+import app.todoloo.domain.FinishedTask
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ListSummary
 import app.todoloo.domain.ReminderHealth
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -95,11 +99,51 @@ class InMemorySettingsRepository(private val store: InMemoryStore) : SettingsRep
         store.state.map { it.deleteFinishedAfter }.distinctUntilChanged()
 
     override suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter) =
-        store.mutate { s -> s.copy(deleteFinishedAfter = value) to Unit }
+        store.mutate { s -> s.copy(deleteFinishedAfter = value, deleteFinishedAfterChosen = true) to Unit }
 
     override fun observeFinishSound(): Flow<Boolean> = store.state.map { it.finishSound }.distinctUntilChanged()
 
     override suspend fun setFinishSound(on: Boolean) = store.mutate { s -> s.copy(finishSound = on) to Unit }
+}
+
+/** [CleanUp] over an [InMemoryStore]. */
+class InMemoryCleanUp(private val store: InMemoryStore, private val clock: Clock) : CleanUp {
+
+    private fun MemoryState.due(after: DeleteFinishedAfter, at: Instant): List<Task> {
+        val cutOff = after.cutOff(at.atZone(clock.zone))?.toInstant() ?: return emptyList()
+        return tasks.filter { task -> task.day != null && task.completedAt?.isAfter(cutOff) == false }
+    }
+
+    private fun MemoryState.question(at: Instant): CleanUpQuestion? {
+        if (deleteFinishedAfterChosen || due(deleteFinishedAfter, at).isEmpty()) return null
+        return CleanUpQuestion(
+            after = deleteFinishedAfter,
+            due = DeleteFinishedAfter.entries.associateWith { choice ->
+                due(choice, at).map { FinishedTask(it.id, it.completedAt!!) }.toSet()
+            },
+            at = at,
+        )
+    }
+
+    private fun MemoryState.without(tasks: List<Task>): MemoryState {
+        val ids = tasks.map { it.id }.toSet()
+        return copy(tasks = this.tasks.filter { it.id !in ids }, steps = steps.filter { it.taskId !in ids })
+    }
+
+    override suspend fun question(): CleanUpQuestion? = store.state.value.question(clock.instant())
+
+    override suspend fun answer(question: CleanUpQuestion, after: DeleteFinishedAfter): Boolean = store.mutate { s ->
+        if (s.question(question.at) == question) {
+            s.without(s.due(after, question.at)).copy(deleteFinishedAfter = after, deleteFinishedAfterChosen = true) to true
+        } else {
+            s to false
+        }
+    }
+
+    override suspend fun run(): Int = store.mutate { s ->
+        val due = if (s.deleteFinishedAfterChosen) s.due(s.deleteFinishedAfter, clock.instant()) else emptyList()
+        s.without(due) to due.size
+    }
 }
 
 /** There is nothing to back up in memory. */

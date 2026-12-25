@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.Formats
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.SettingsRepository
@@ -44,6 +45,8 @@ data class SettingsUiState(
     val presets: List<PresetUi>,
     /** Empty when reminders can fire on time. */
     val problems: List<ReminderProblem>,
+    /** How long finished tasks are kept. Null until it has been read. */
+    val deleteFinishedAfter: DeleteFinishedAfter?,
     /** Whether ticking off a task makes a sound. Null until it has been read. */
     val finishSound: Boolean?,
     val backup: BackupNote?,
@@ -59,13 +62,20 @@ data class SettingsUiState(
     val allWellLine: String get() = "Reminders can fire on time."
 
     companion object {
-        fun build(presets: List<LocalTime>, status: ReminderStatus, finishSound: Boolean?, backup: BackupNote?) = SettingsUiState(
+        fun build(
+            presets: List<LocalTime>,
+            status: ReminderStatus,
+            deleteFinishedAfter: DeleteFinishedAfter?,
+            finishSound: Boolean?,
+            backup: BackupNote?,
+        ) = SettingsUiState(
             presets = presets.mapIndexed { i, t -> PresetUi(i, t, Formats.time(t)) },
             problems = buildList {
                 if (!status.notificationsAllowed) add(ReminderProblem.Notifications)
                 if (!status.exactAlarmsAllowed) add(ReminderProblem.ExactAlarms)
                 if (!status.batteryUnrestricted) add(ReminderProblem.Battery)
             },
+            deleteFinishedAfter = deleteFinishedAfter,
             finishSound = finishSound,
             backup = backup,
         )
@@ -86,6 +96,7 @@ data class SettingsUiState(
 /** What Settings can ask for. */
 interface SettingsActions {
     fun setPreset(index: Int, time: LocalTime)
+    fun setDeleteFinishedAfter(after: DeleteFinishedAfter)
     fun setFinishSound(on: Boolean)
 
     /** Re-reads whether reminders can fire; called whenever the screen is shown or resumed. */
@@ -118,8 +129,9 @@ interface SettingsActions {
 }
 
 /**
- * State and actions of Settings: the preset reminder times, the reminder status, the finish
- * sound, and export and import of the backup file. File streams are opened and used on [io].
+ * State and actions of Settings: the preset reminder times, the reminder status, how long
+ * finished tasks are kept, the finish sound, and export and import of the backup file. File
+ * streams are opened and used on [io].
  */
 class SettingsViewModel(
     private val container: AppContainer,
@@ -136,6 +148,7 @@ class SettingsViewModel(
             combine(
                 container.settings.observePresetTimes(),
                 status,
+                container.settings.observeDeleteFinishedAfter(),
                 container.settings.observeFinishSound(),
                 backupNote,
                 SettingsUiState::build,
@@ -146,11 +159,17 @@ class SettingsViewModel(
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status.value, finishSound = null, backup = null),
+                SettingsUiState.build(
+                    SettingsRepository.DEFAULT_PRESET_TIMES, status.value, deleteFinishedAfter = null, finishSound = null, backup = null,
+                ),
             )
 
     override fun setPreset(index: Int, time: LocalTime) {
         viewModelScope.launch { container.settings.setPresetTime(index, time) }
+    }
+
+    override fun setDeleteFinishedAfter(after: DeleteFinishedAfter) {
+        viewModelScope.launch { container.settings.setDeleteFinishedAfter(after) }
     }
 
     override fun setFinishSound(on: Boolean) {

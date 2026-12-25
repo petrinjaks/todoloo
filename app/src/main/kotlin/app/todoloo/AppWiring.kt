@@ -3,6 +3,7 @@ package app.todoloo
 import android.content.Context
 import app.todoloo.data.DataModule
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.FinishSound
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
@@ -48,6 +49,7 @@ private class RealAppContainer(appContext: Context) : AppContainer {
     override val lists: ListRepository = data.lists
     override val settings: SettingsRepository = data.settings
     override val backup: BackupService = data.backup
+    override val cleanUp: CleanUp = data.cleanUp
     override val finishSound: FinishSound = SoundPoolFinishSound(appContext, settings)
     override val undo = TaskUndo(tasks, reminders)
 }

@@ -4,7 +4,10 @@ import app.todoloo.AppContainer
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.ReminderStatus
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskDetail
 import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Duration
 import java.time.LocalTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -81,6 +85,22 @@ class SettingsViewModelTest {
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher) { body() }
 
     private fun vm() = SettingsViewModel(container, io = dispatcher)
+
+    @Test
+    fun `finished tasks are kept 90 days until something else is chosen, and choosing deletes nothing yet`() = runTest(dispatcher) {
+        val vm = SettingsViewModel(container, dispatcher)
+        assertEquals(DeleteFinishedAfter.DAYS_90, vm.state.value.deleteFinishedAfter)
+        val finished = memory.clock.instant().minus(Duration.ofDays(1_000))
+        memory.tasks.restore(
+            TaskDetail(Task(77, "Very old", day = memory.today.today.value, createdAt = finished, completedAt = finished), steps = emptyList()),
+        )
+        val before = memory.store.state.value.tasks
+        for (choice in DeleteFinishedAfter.entries) {
+            vm.setDeleteFinishedAfter(choice)
+            assertEquals(choice, vm.state.value.deleteFinishedAfter)
+        }
+        assertEquals(before, memory.store.state.value.tasks)
+    }
 
     @Test
     fun `the finish sound is on until it is switched off, and follows what is stored`() = runTest(dispatcher) {

@@ -2,6 +2,7 @@ package app.todoloo.fake
 
 import app.todoloo.AppContainer
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
 import app.todoloo.domain.ReminderScheduler
@@ -30,6 +31,7 @@ class InMemoryAppContainer(
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val cleanUp: CleanUp = InMemoryCleanUp(store, clock)
     override val finishSound = CountingFinishSound()
     override val undo = TaskUndo(tasks, reminders)
 

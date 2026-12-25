@@ -2,14 +2,20 @@ package app.todoloo.data
 
 import android.app.Application
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.StepPlace
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,6 +91,72 @@ class TodolooDatabaseTest {
         val second = DataModule(context, clock, RecordingReminderScheduler())
         assertFalse(second.settings.observeFinishSound().first())
         second.database.close()
+    }
+
+    @Test
+    fun `after closing and reopening the database file finished tasks are deleted as it was chosen before`() = runBlocking {
+        val first = DataModule(context, clock, RecordingReminderScheduler())
+        first.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        first.tasks.complete(first.tasks.add(NewTask("Finished", day = today)))
+        first.database.close()
+
+        clock.advanceSeconds(30L * 24 * 60 * 60)
+        val second = DataModule(context, clock, RecordingReminderScheduler())
+        assertEquals(DeleteFinishedAfter.DAYS_30, second.settings.observeDeleteFinishedAfter().first())
+        assertEquals(1, second.cleanUp.run())
+        second.database.close()
+    }
+
+    @Test
+    fun `a damaged choice deletes nothing`() = runBlocking {
+        val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(4_000L * 24 * 60 * 60)
+        for ((after, chosen) in listOf("3 DAYS" to "true", "3 DAYS" to "yes", "90_DAYS" to "yes")) {
+            data.database.settings().putAll(
+                listOf(
+                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, after),
+                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER_CHOSEN, chosen),
+                ),
+            )
+            assertEquals("$after, $chosen", 0, data.cleanUp.run())
+            assertEquals("$after, $chosen", if (after == "90_DAYS") 1 else null, data.cleanUp.question()?.due?.get(DeleteFinishedAfter.DAYS_90)?.size)
+        }
+        data.database.close()
+    }
+
+    @Test
+    fun `an answer that cannot delete is not stored as the choice either`() = runBlocking {
+        val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(100L * 24 * 60 * 60)
+        val question = data.cleanUp.question()!!
+        data.database.openHelper.writableDatabase
+            .execSQL("CREATE TRIGGER refuse BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        assertTrue(runCatching { data.cleanUp.answer(question, DeleteFinishedAfter.DAYS_30) }.isFailure)
+        assertEquals("it is asked again", question, data.cleanUp.question())
+        data.database.close()
+    }
+
+    @Test
+    fun `a clean-up that has to wait for an import goes by what the import leaves`() = runBlocking {
+        val data = DataModule(context, clock, RecordingReminderScheduler())
+        data.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(100L * 24 * 60 * 60)
+        val begun = CompletableDeferred<Unit>()
+        val importing = launch(Dispatchers.Default) {
+            data.database.withTransaction {
+                data.database.settings().deleteEverything()
+                begun.complete(Unit)
+                delay(300)
+            }
+        }
+        begun.await()
+        assertEquals(0, data.cleanUp.run())
+        importing.join()
+        assertEquals(1, data.tasks.observeAll().first().size)
+        data.database.close()
     }
 
     @Test

@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.todoloo.AppContainer
 import app.todoloo.TodolooApp
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
 import app.todoloo.domain.ReminderScheduler
@@ -20,6 +21,7 @@ import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TodaySource
 import app.todoloo.fake.CountingFinishSound
 import app.todoloo.fake.FixedTodaySource
+import app.todoloo.fake.InMemoryCleanUp
 import app.todoloo.fake.InMemoryListRepository
 import app.todoloo.fake.InMemorySettingsRepository
 import app.todoloo.fake.InMemoryStore
@@ -65,6 +67,7 @@ class ReminderTestEnv : AppContainer {
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val cleanUp: CleanUp = InMemoryCleanUp(store, clock)
     override val finishSound = CountingFinishSound()
     override val undo = TaskUndo(tasks, reminders)
 

@@ -13,7 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.todoloo.LocalAppContainer
 import app.todoloo.reminders.rememberNotificationPermissionRequest
+import app.todoloo.ui.cleanup.CleanUpSheet
+import app.todoloo.ui.cleanup.CleanUpViewModel
 import app.todoloo.ui.components.DialPress
 import app.todoloo.ui.day.DayRoute
 import app.todoloo.ui.detail.TaskDetailRoute
@@ -34,6 +39,8 @@ import java.time.LocalTime
  * [requestedDay] is a day a reminder notification asked to open: the stack goes back to
  * the day screen, any sheet closes, and [onRequestedDayHandled] is called. MainActivity has
  * already told the day screen's view model which day to show.
+ *
+ * It also starts the clean-up of old finished tasks, and shows its question; see [CleanUpViewModel].
  */
 @Composable
 fun TodolooRoot(
@@ -46,6 +53,13 @@ fun TodolooRoot(
     val onReminderChosen: (LocalTime) -> Unit = { askForNotifications() }
     val openTask: (Long) -> Unit = { nav = nav.openTask(it) }
     val back: () -> Unit = { nav = nav.back() }
+    val container = LocalAppContainer.current
+    val cleanUp: CleanUpViewModel = viewModel { CleanUpViewModel(container) }
+    val question by cleanUp.question.collectAsStateWithLifecycle()
+    // Only on the day screen, and not over an open task: a second tap on the button of the question
+    // lands on what is below it, and that must not be a sheet that deletes or replaces something.
+    val mayAsk = nav.top == Screen.Day && nav.openTask == null
+    LaunchedEffect(mayAsk) { cleanUp.setMayAsk(mayAsk) }
 
     LaunchedEffect(requestedDay) {
         if (requestedDay != null) {
@@ -85,6 +99,9 @@ fun TodolooRoot(
                     onReminderChosen = onReminderChosen,
                 )
                 Screen.Settings -> SettingsRoute(onBack = back, onRemindersRestored = askForNotifications)
+            }
+            question?.takeIf { mayAsk }?.let { asked ->
+                CleanUpSheet(asked, onChoose = { cleanUp.choose(asked, it) }, onNotNow = cleanUp::notNow)
             }
             nav.openTask?.let { taskId ->
                 key(taskId) {
