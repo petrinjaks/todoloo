@@ -118,6 +118,14 @@ interface TaskDao {
     @Query("DELETE FROM tasks WHERE id IN (:taskIds)")
     suspend fun deleteAll(taskIds: List<Long>)
 
+    /** How many tasks with a day were finished at [cutOff] or earlier. */
+    @Query("SELECT COUNT(*) FROM tasks WHERE completedAt IS NOT NULL AND completedAt <= :cutOff AND day IS NOT NULL")
+    suspend fun countFinishedUpTo(cutOff: Long): Int
+
+    /** Deletes the tasks that [countFinishedUpTo] counts, and returns how many there were. */
+    @Query("DELETE FROM tasks WHERE completedAt IS NOT NULL AND completedAt <= :cutOff AND day IS NOT NULL")
+    suspend fun deleteFinishedUpTo(cutOff: Long): Int
+
     @Query("DELETE FROM tasks")
     suspend fun deleteEverything()
 }

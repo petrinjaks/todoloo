@@ -17,6 +17,7 @@ data class MemoryState(
     val steps: List<Step> = emptyList(),
     val presetTimes: List<LocalTime> = SettingsRepository.DEFAULT_PRESET_TIMES,
     val deleteFinishedAfter: DeleteFinishedAfter = DeleteFinishedAfter.DEFAULT,
+    val deleteFinishedAfterChosen: Boolean = false,
     val finishSound: Boolean = true,
 )
 

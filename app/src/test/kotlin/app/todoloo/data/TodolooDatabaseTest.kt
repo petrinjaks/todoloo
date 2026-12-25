@@ -3,6 +3,7 @@ package app.todoloo.data
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.StepPlace
@@ -85,6 +86,38 @@ class TodolooDatabaseTest {
         val second = DataModule(context, clock, RecordingReminderScheduler())
         assertFalse(second.settings.observeFinishSound().first())
         second.database.close()
+    }
+
+    @Test
+    fun `after closing and reopening the database file finished tasks are deleted as it was chosen before`() = runBlocking {
+        val first = DataModule(context, clock, RecordingReminderScheduler())
+        first.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        first.tasks.complete(first.tasks.add(NewTask("Finished", day = today)))
+        first.database.close()
+
+        clock.advanceSeconds(30L * 24 * 60 * 60)
+        val second = DataModule(context, clock, RecordingReminderScheduler())
+        assertEquals(DeleteFinishedAfter.DAYS_30, second.settings.observeDeleteFinishedAfter().first())
+        assertEquals(1, second.cleanUp.run())
+        second.database.close()
+    }
+
+    @Test
+    fun `a damaged choice deletes and asks nothing`() = runBlocking {
+        val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(4_000L * 24 * 60 * 60)
+        for (chosen in listOf("true", "yes")) {
+            data.database.settings().putAll(
+                listOf(
+                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, "3 DAYS"),
+                    SettingEntity(SettingKeys.DELETE_FINISHED_AFTER_CHOSEN, chosen),
+                ),
+            )
+            assertEquals(null, data.cleanUp.question())
+            assertEquals(0, data.cleanUp.run())
+        }
+        data.database.close()
     }
 
     @Test

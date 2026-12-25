@@ -163,6 +163,47 @@ class JsonBackupServiceTest {
     }
 
     @Test
+    fun `how long finished tasks are kept goes through a backup, but is chosen anew before anything is deleted`() = runBlocking {
+        for (choice in DeleteFinishedAfter.entries) {
+            val source = newModule()
+            source.settings.setDeleteFinishedAfter(choice)
+            source.tasks.complete(source.tasks.add(NewTask("Long finished", day = today)))
+            val text = source.exportText()
+            assertEquals(
+                "whether it was chosen is not in the file",
+                setOf("format", "schemaVersion", "presetTimes", "deleteFinishedAfter", "finishSound", "lists", "tasks", "steps"),
+                Json.parseToJsonElement(text).jsonObject.keys,
+            )
+
+            // On a phone where it had been chosen before, too.
+            val target = newModule()
+            target.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+            target.importText(text)
+            val start = clock.now
+            clock.advanceSeconds(400L * 24 * 60 * 60)
+            assertEquals(choice, target.settings.observeDeleteFinishedAfter().first())
+            assertEquals("$choice", 0, target.cleanUp.run())
+            assertEquals(1, target.snapshot().tasks.size)
+            assertEquals(if (choice == DeleteFinishedAfter.NEVER) null else choice, target.cleanUp.question()?.after)
+
+            target.settings.setDeleteFinishedAfter(choice)
+            assertEquals(if (choice == DeleteFinishedAfter.NEVER) 0 else 1, target.cleanUp.run())
+            clock.now = start
+        }
+    }
+
+    @Test
+    fun `a file that is refused leaves the choice as it was`() = runBlocking {
+        val module = newModule()
+        module.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        module.tasks.complete(module.tasks.add(NewTask("Finished", day = today)))
+        assertTrue(module.inspectMessage("{}").isNotEmpty())
+        runCatching { module.importText("{}") }
+        clock.advanceSeconds(31L * 24 * 60 * 60)
+        assertEquals(1, module.cleanUp.run())
+    }
+
+    @Test
     fun `the file is readable JSON with a marker, a schema version and plain values`() = runBlocking {
         val source = newModule()
         val id = source.tasks.add(NewTask("Dentist", day = today, reminderTime = LocalTime.of(14, 55)))

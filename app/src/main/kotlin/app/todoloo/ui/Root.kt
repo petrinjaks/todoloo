@@ -13,7 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.todoloo.LocalAppContainer
 import app.todoloo.reminders.rememberNotificationPermissionRequest
+import app.todoloo.ui.cleanup.CleanUpSheet
+import app.todoloo.ui.cleanup.CleanUpViewModel
 import app.todoloo.ui.components.DialPress
 import app.todoloo.ui.day.DayRoute
 import app.todoloo.ui.detail.TaskDetailRoute
@@ -34,6 +39,8 @@ import java.time.LocalTime
  * [requestedDay] is a day a reminder notification asked to open: the stack goes back to
  * the day screen, any sheet closes, and [onRequestedDayHandled] is called. MainActivity has
  * already told the day screen's view model which day to show.
+ *
+ * It also starts the clean-up of old finished tasks, and shows its question; see [CleanUpViewModel].
  */
 @Composable
 fun TodolooRoot(
@@ -46,6 +53,9 @@ fun TodolooRoot(
     val onReminderChosen: (LocalTime) -> Unit = { askForNotifications() }
     val openTask: (Long) -> Unit = { nav = nav.openTask(it) }
     val back: () -> Unit = { nav = nav.back() }
+    val container = LocalAppContainer.current
+    val cleanUp: CleanUpViewModel = viewModel { CleanUpViewModel(container) }
+    val question by cleanUp.question.collectAsStateWithLifecycle()
 
     LaunchedEffect(requestedDay) {
         if (requestedDay != null) {
@@ -86,6 +96,8 @@ fun TodolooRoot(
                 )
                 Screen.Settings -> SettingsRoute(onBack = back, onRemindersRestored = askForNotifications)
             }
+            // Not over an open task. It waits until that is closed.
+            question?.takeIf { nav.openTask == null }?.let { CleanUpSheet(it, cleanUp::choose, cleanUp::notNow) }
             nav.openTask?.let { taskId ->
                 key(taskId) {
                     TaskDetailRoute(

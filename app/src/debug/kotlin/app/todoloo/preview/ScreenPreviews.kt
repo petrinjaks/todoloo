@@ -12,6 +12,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.CalendarEvent
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatRule
@@ -224,7 +225,9 @@ fun DetailCarriedPreview() = DetailPreview(
 @Composable
 private fun SettingsPreview(status: ReminderStatus, note: BackupNote? = null, picker: Int? = null) {
     val container = remember { InMemoryAppContainer.preview().also { (it.reminderHealth as FixedReminderHealth).current = status } }
-    val state = SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status, finishSound = true, backup = note)
+    val state = SettingsUiState.build(
+        SettingsRepository.DEFAULT_PRESET_TIMES, status, DeleteFinishedAfter.DEFAULT, finishSound = true, backup = note,
+    )
     Dial(container) {
         SettingsScreen(
             state = state,
@@ -314,6 +317,7 @@ private object NoDetailActions : TaskDetailActions {
 
 private object NoSettingsActions : SettingsActions {
     override fun setPreset(index: Int, time: LocalTime) = Unit
+    override fun setDeleteFinishedAfter(after: DeleteFinishedAfter) = Unit
     override fun setFinishSound(on: Boolean) = Unit
     override fun refreshStatus() = Unit
     override fun suggestedFileName(): String = "todoloo-backup-2026-12-19.json"

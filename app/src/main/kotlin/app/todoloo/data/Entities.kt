@@ -183,6 +183,12 @@ object SettingKeys {
     /** [app.todoloo.domain.DeleteFinishedAfter.code] text. */
     const val DELETE_FINISHED_AFTER = "delete_finished_after"
 
+    /**
+     * "true" once the owner has chosen [DELETE_FINISHED_AFTER] on this phone. Not part of a backup,
+     * and an import removes it with all other settings; see [app.todoloo.domain.CleanUp].
+     */
+    const val DELETE_FINISHED_AFTER_CHOSEN = "delete_finished_after_chosen"
+
     /** "true" or "false". */
     const val FINISH_SOUND = "finish_sound"
 }

@@ -4,6 +4,7 @@ import app.todoloo.AppContainer
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
@@ -81,6 +82,18 @@ class SettingsViewModelTest {
     private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher) { body() }
 
     private fun vm() = SettingsViewModel(container, io = dispatcher)
+
+    @Test
+    fun `finished tasks are kept 90 days until something else is chosen, and choosing deletes nothing yet`() = runTest(dispatcher) {
+        val vm = SettingsViewModel(container, dispatcher)
+        assertEquals(DeleteFinishedAfter.DAYS_90, vm.state.value.deleteFinishedAfter)
+        val before = memory.store.state.value.tasks
+        for (choice in DeleteFinishedAfter.entries) {
+            vm.setDeleteFinishedAfter(choice)
+            assertEquals(choice, vm.state.value.deleteFinishedAfter)
+        }
+        assertEquals(before, memory.store.state.value.tasks)
+    }
 
     @Test
     fun `the finish sound is on until it is switched off, and follows what is stored`() = runTest(dispatcher) {

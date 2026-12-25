@@ -1,6 +1,7 @@
 package app.todoloo.data
 
 import androidx.test.core.app.ApplicationProvider
+import app.todoloo.domain.CleanUpContract
 import app.todoloo.domain.ListRepositoryContract
 import app.todoloo.domain.ReminderScheduler
 import app.todoloo.domain.Repositories
@@ -18,6 +19,7 @@ private fun room(clock: Clock, scheduler: ReminderScheduler): Repositories {
         tasks = data.tasks,
         lists = data.lists,
         settings = data.settings,
+        cleanUp = data.cleanUp,
         close = { data.database.close() },
     )
 }
@@ -29,6 +31,11 @@ class RoomTaskRepositoryContractTest : TaskRepositoryContract() {
 
 @RunWith(RobolectricTestRunner::class)
 class RoomListRepositoryContractTest : ListRepositoryContract() {
+    override fun open(clock: Clock, scheduler: ReminderScheduler) = room(clock, scheduler)
+}
+
+@RunWith(RobolectricTestRunner::class)
+class RoomCleanUpContractTest : CleanUpContract() {
     override fun open(clock: Clock, scheduler: ReminderScheduler) = room(clock, scheduler)
 }
 

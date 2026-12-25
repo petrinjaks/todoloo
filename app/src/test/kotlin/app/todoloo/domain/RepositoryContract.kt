@@ -34,11 +34,12 @@ class TestClock(var now: Instant, var zoneId: ZoneId = ZoneOffset.UTC) : Clock()
     }
 }
 
-/** The three repositories under test, sharing one store, and how to let go of them. */
+/** The repositories and the clean-up under test, sharing one store, and how to let go of them. */
 class Repositories(
     val tasks: TaskRepository,
     val lists: ListRepository,
     val settings: SettingsRepository,
+    val cleanUp: CleanUp,
     val close: () -> Unit = {},
 )
 

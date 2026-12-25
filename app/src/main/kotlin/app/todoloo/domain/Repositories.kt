@@ -3,6 +3,7 @@ package app.todoloo.domain
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 
 /**
  * Tasks and their steps.
@@ -161,13 +162,21 @@ interface ListRepository {
     suspend fun delete(listId: Long)
 }
 
-/** How long a finished task is kept before it may be deleted. [code] is its text in storage and backups. */
+/** How long a finished task is kept before [CleanUp] deletes it. [code] is its text in storage and backups. */
 enum class DeleteFinishedAfter(val code: String) {
     DAYS_30("30_DAYS"),
     DAYS_90("90_DAYS"),
     YEAR_1("1_YEAR"),
     NEVER("NEVER"),
     ;
+
+    /** Tasks that were finished then or earlier are due at [now]; null when they never are. */
+    fun cutOff(now: ZonedDateTime): ZonedDateTime? = when (this) {
+        DAYS_30 -> now.minusDays(30)
+        DAYS_90 -> now.minusDays(90)
+        YEAR_1 -> now.minusYears(1)
+        NEVER -> null
+    }
 
     companion object {
         val DEFAULT = DAYS_90
@@ -186,9 +195,10 @@ interface SettingsRepository {
     /** Changes one preset. [index] is 0, 1 or 2. */
     suspend fun setPresetTime(index: Int, time: LocalTime)
 
-    /** [DeleteFinishedAfter.DEFAULT] until changed. Stored only; nothing is deleted by it yet. */
+    /** After what time [CleanUp] deletes finished tasks: [DeleteFinishedAfter.DEFAULT] until changed. */
     fun observeDeleteFinishedAfter(): Flow<DeleteFinishedAfter>
 
+    /** The owner chose this, also when it is what it was before: from now on [CleanUp] deletes by it. */
     suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter)
 
     /** Whether ticking off a task makes a sound, see [FinishSound]: on until changed. */

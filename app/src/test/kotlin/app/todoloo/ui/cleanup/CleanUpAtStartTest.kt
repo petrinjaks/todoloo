@@ -1,0 +1,236 @@
+package app.todoloo.ui.cleanup
+
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import app.todoloo.LocalAppContainer
+import app.todoloo.domain.DeleteFinishedAfter
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskDetail
+import app.todoloo.fake.InMemoryAppContainer
+import app.todoloo.ui.TodolooRoot
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/** The clean-up when the app starts, through the whole app: the question before the first one, and the choice in Settings. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h720dp-mdpi")
+class CleanUpAtStartTest {
+
+    private val container = InMemoryAppContainer.preview()
+    private var controller: ActivityController<ComponentActivity>? = null
+    private lateinit var composeView: View
+
+    /** Finished 40, 100 and 101 days ago, next to the sample tasks, of which one was finished today. */
+    @Before
+    fun storeOldTasks() = runBlocking {
+        for (days in listOf(40L, 100L, 101L)) {
+            val finished = container.clock.instant().minus(days, ChronoUnit.DAYS)
+            container.tasks.restore(
+                TaskDetail(
+                    Task(days, "Old $days", day = container.today.today.value.minusDays(days), createdAt = Instant.EPOCH, completedAt = finished),
+                    emptyList(),
+                ),
+            )
+        }
+    }
+
+    /** An activity left open keeps Compose from drawing in the test classes that run after this one. */
+    @After
+    fun closeApp() {
+        controller?.pause()?.stop()?.destroy()
+        controller = null
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+    }
+
+    private fun startApp() {
+        closeApp()
+        val started = Robolectric.buildActivity(ComponentActivity::class.java).setup().also { controller = it }
+        started.get().setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                TodolooRoot(requestedDay = null, onRequestedDayHandled = {})
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeView = checkNotNull(started.get().window.decorView.findRoot())
+    }
+
+    private fun old(): Set<Long> =
+        container.store.state.value.tasks.map { it.id }.filter { it in listOf(40L, 100L, 101L) }.toSet()
+
+    @Test
+    fun `at the first start it is asked, and only the answer deletes`() {
+        val others = container.store.state.value.tasks.size - 3
+        startApp()
+        idle(400)
+        assertNotNull(node(TITLE))
+        // A tap that was meant for what was there before.
+        tap("Delete 2 tasks")
+        idle(5_000)
+        assertEquals(setOf(40L, 100L, 101L), old())
+        assertNotNull("it still asks", node(TITLE))
+
+        waitUntilReady()
+        tap("Delete 2 tasks")
+        idle(500)
+        assertEquals(setOf(40L), old())
+        assertEquals(others + 1, container.store.state.value.tasks.size)
+        assertNull(node(TITLE))
+
+        startApp()
+        idle(5_000)
+        assertNull("it is asked once", node(TITLE))
+        assertEquals(setOf(40L), old())
+    }
+
+    @Test
+    fun `each choice says what it deletes, and Never deletes nothing`() {
+        startApp()
+        idle(400)
+        assertNotNull(node("2 tasks are older and are deleted now."))
+        tap("30 days")
+        assertNotNull(node("3 tasks are older and are deleted now."))
+        assertNotNull(node("Delete 3 tasks"))
+        tap("1 year")
+        assertNotNull(node("No task is that old yet."))
+        tap("Never")
+        waitUntilReady()
+        tap("Save")
+        idle(5_000)
+        assertEquals(DeleteFinishedAfter.NEVER, container.store.state.value.deleteFinishedAfter)
+        startApp()
+        idle(5_000)
+        assertNull(node(TITLE))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `Not now deletes nothing, and it is asked again at the next start`() {
+        startApp()
+        idle(400)
+        tap("30 days")
+        waitUntilReady()
+        tap("Not now")
+        idle(5_000)
+        assertNull(node(TITLE))
+        assertEquals(DeleteFinishedAfter.DAYS_90, container.store.state.value.deleteFinishedAfter)
+        assertEquals(setOf(40L, 100L, 101L), old())
+        startApp()
+        idle(5_000)
+        assertNotNull(node(TITLE))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `once it is chosen, old tasks go at each start without a question`() {
+        runBlocking { container.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_90) }
+        startApp()
+        idle(400)
+        assertNull(node(TITLE))
+        assertEquals("not while the app starts", setOf(40L, 100L, 101L), old())
+        idle(3_000)
+        assertEquals(setOf(40L), old())
+        assertNull(node(TITLE))
+    }
+
+    @Test
+    fun `the question waits until an open task is closed`() {
+        startApp()
+        idle(50)
+        tap("Pick up parcel")
+        idle(1_000)
+        assertNotNull(node("Delete task"))
+        assertNull(node(TITLE))
+        tap("Done")
+        idle(500)
+        assertNotNull(node(TITLE))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `it can be changed in Settings, and deletes at the next start`() {
+        runBlocking { container.settings.setDeleteFinishedAfter(DeleteFinishedAfter.YEAR_1) }
+        startApp()
+        idle(3_000)
+        tap("Lists")
+        tap("Settings")
+        assertNotNull(node("1 year"))
+        tap("Delete finished tasks after")
+        tap("30 days")
+        tap("Cancel")
+        assertEquals("only Save changes it", DeleteFinishedAfter.YEAR_1, container.store.state.value.deleteFinishedAfter)
+        tap("Delete finished tasks after")
+        tap("30 days")
+        tap("Save")
+        idle(5_000)
+        assertEquals(DeleteFinishedAfter.DAYS_30, container.store.state.value.deleteFinishedAfter)
+        assertNotNull("the sheet is closed, and the row shows it", node("30 days"))
+        assertNull(node("Never"))
+        assertEquals(setOf(40L, 100L, 101L), old())
+        startApp()
+        idle(3_000)
+        assertEquals(emptySet<Long>(), old())
+    }
+
+    /** For a moment after it comes, the question takes no answer. That is in real time. */
+    private fun waitUntilReady() {
+        Thread.sleep(900)
+        idle(20)
+    }
+
+    private fun tap(label: String) {
+        val node = checkNotNull(node(label)) { "$label does not show" }
+        val tap = checkNotNull(node.config.getOrNull(SemanticsActions.OnClick)?.action) { "$label cannot be tapped" }
+        assertTrue(tap())
+        idle(500)
+    }
+
+    /** What shows or is described by [label]; something that can be tapped comes first. */
+    private fun node(label: String): SemanticsNode? =
+        (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+            .filter { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+                    label in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            }
+            .maxByOrNull { if (SemanticsActions.OnClick in it.config) 1 else 0 }
+
+    /** Lets [millis] pass, then asks for the layout: nothing is drawn here. */
+    private fun idle(millis: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        (composeView as RootForTest).measureAndLayoutForTest()
+    }
+
+    private fun View.findRoot(): View? = when {
+        this is RootForTest -> this
+        this is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).findRoot() }
+        else -> null
+    }
+
+    private companion object {
+        const val TITLE = "Delete old finished tasks?"
+    }
+}
