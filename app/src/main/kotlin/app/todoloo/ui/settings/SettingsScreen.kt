@@ -50,6 +50,7 @@ import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.PanelRow
 import app.todoloo.ui.components.ScreenHeader
 import app.todoloo.ui.components.SectionLabel
+import app.todoloo.ui.components.SwitchRow
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
@@ -128,8 +129,8 @@ fun SettingsRoute(onBack: () -> Unit, onRemindersRestored: () -> Unit) {
 }
 
 /**
- * Settings: the three preset reminder times, the reminder status, the backup, and the
- * version. [initialPresetPicker] lets a preview show the time picker open.
+ * Settings: the three preset reminder times, the reminder status, the finish sound, the
+ * backup, and the version. [initialPresetPicker] lets a preview show the time picker open.
  */
 @Composable
 fun SettingsScreen(
@@ -187,6 +188,11 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+
+                SectionLabel("Finished tasks")
+                DialPanel {
+                    SwitchRow("Finish sound", state.finishSound, actions::setFinishSound, showDivider = false)
                 }
 
                 SectionLabel("Backup")

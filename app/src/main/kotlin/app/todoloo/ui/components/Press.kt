@@ -148,8 +148,11 @@ fun <T> dialTween(reduce: Boolean, millis: Int = DialMotion.SHORT): FiniteAnimat
 
 /** Durations of the few movements the app makes. */
 object DialMotion {
-    /** The check circle filling; the pressed sheet sliding. */
+    /** Short movements that answer a tap or a drag, such as a sheet sliding or a switch. */
     const val SHORT = 160
+
+    /** Ticking off: the circle, and a task's title being struck through. Over within [FINISH_HOLD] at the phone's normal speed. */
+    const val TICK = 360
 
     /** How long a finished row stays in place, struck through, before it moves to Done. */
     const val FINISH_HOLD = 380L

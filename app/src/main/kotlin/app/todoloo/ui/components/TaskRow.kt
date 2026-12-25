@@ -32,7 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -40,10 +43,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
@@ -87,7 +93,7 @@ data class TaskRowModel(
  * opens the task ([onOpen]); the check circle on the left finishes or reopens it
  * ([onToggle]), and the one of a step ticks that step ([onStepDone], with its id).
  *
- * When [finishing] is true the row already draws the finished look (filled circle,
+ * When [finishing] is true the row changes to the finished look (filled circle,
  * struck-through title) while it waits to move to Done.
  *
  * Dragging the row to the left deletes it ([onDelete]), and to the right does what
@@ -236,7 +242,7 @@ fun TaskRow(
                     onToggle = onToggle,
                     targetSize = DialDimens.RowHeight,
                 )
-                TitleAndMeta(model, looksDone, Modifier.weight(1f))
+                TitleAndMeta(model, looksDone, finishing, Modifier.weight(1f))
             }
             val beside = remember(model.steps) { model.steps.beside() }
             model.steps.forEachIndexed { line, step ->
@@ -268,7 +274,7 @@ private class MetaItem(val content: @Composable () -> Unit, val dropOrder: Int?)
  * is the title shortened.
  */
 @Composable
-private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modifier = Modifier) {
+private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, finishing: Boolean, modifier: Modifier = Modifier) {
     val metaColor = if (looksDone) DialColors.Done else DialColors.Muted
     val items = buildList {
         if (!looksDone) model.carriedTag?.let { add(MetaItem({ CarriedTag(it) }, dropOrder = null)) }
@@ -280,12 +286,16 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modi
     Layout(
         modifier = modifier,
         content = {
-            DialText(
-                text = model.title,
-                style = if (looksDone) DialType.Input else DialType.Row,
-                color = if (looksDone) DialColors.Done else DialColors.Ink,
-                decoration = if (looksDone) TextDecoration.LineThrough else null,
-            )
+            if (finishing) {
+                FinishingTitle(model.title)
+            } else {
+                DialText(
+                    text = model.title,
+                    style = if (looksDone) DialType.Input else DialType.Row,
+                    color = if (looksDone) DialColors.Done else DialColors.Ink,
+                    decoration = if (looksDone) TextDecoration.LineThrough else null,
+                )
+            }
             items.forEach { it.content() }
         },
     ) { measurables, constraints ->
@@ -320,6 +330,36 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modi
         }
     }
 }
+
+/** The title of a task that was just ticked off: a line runs through it, starting at the check circle, and it fades on the way. */
+@Composable
+private fun FinishingTitle(title: String) {
+    val reduce = rememberReduceMotion()
+    val struck = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(struck) { struck.animateTo(1f, tickSpec(reduce)) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    DialText(
+        text = title,
+        style = DialType.Row,
+        onTextLayout = { layout = it },
+        modifier = Modifier.drawWithContent {
+            val text = layout ?: return@drawWithContent
+            val left = text.getLineLeft(0)
+            val right = text.getLineRight(0)
+            val struckWidth = (right - left) * part(struck.value, 0f, 0.9f)
+            if (layoutDirection == LayoutDirection.Ltr) {
+                clipRect(left = left + struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(right = left + struckWidth) { drawStruck(text) }
+            } else {
+                clipRect(right = right - struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(left = right - struckWidth) { drawStruck(text) }
+            }
+        },
+    )
+}
+
+private fun DrawScope.drawStruck(text: TextLayoutResult) =
+    drawText(text, DialColors.Done, textDecoration = TextDecoration.LineThrough)
 
 /** The hairline under a row, inset to the panel padding. */
 internal fun Modifier.divider(): Modifier = drawBehind {

@@ -3,4 +3,5 @@
 *.jar binary
 *.ttf binary
 *.png binary
+*.wav binary
 *.webp binary

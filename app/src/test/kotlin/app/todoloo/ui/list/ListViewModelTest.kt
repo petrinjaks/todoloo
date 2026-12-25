@@ -359,6 +359,7 @@ class ListViewModelTest {
         val shown = backgroundScope.launch { vm.state.collect {} }
         vm.complete(19L, holdMillis = 380)
         assertEquals(setOf(19L), vm.finishing.value)
+        assertEquals("the sound does not wait", 1, container.finishSound.played)
         shown.cancel() // the owner left the screen
         advanceTimeBy(400)
         assertTrue(tasks().single { it.id == 19L }.isDone)

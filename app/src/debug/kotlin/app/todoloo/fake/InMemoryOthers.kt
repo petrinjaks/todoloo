@@ -4,6 +4,7 @@ import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
 import app.todoloo.domain.DeleteFinishedAfter
+import app.todoloo.domain.FinishSound
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ListSummary
 import app.todoloo.domain.ReminderHealth
@@ -134,6 +135,18 @@ class RecordingReminderScheduler : ReminderScheduler {
 
     override suspend fun rescheduleAll() {
         rescheduleAllCalls++
+    }
+}
+
+/** A [FinishSound] that is never heard and counts how often it was to be. */
+class CountingFinishSound : FinishSound {
+    var played = 0
+        private set
+
+    override fun prepare() = Unit
+
+    override fun play() {
+        played++
     }
 }
 

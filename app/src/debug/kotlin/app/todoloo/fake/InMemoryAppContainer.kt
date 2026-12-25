@@ -30,6 +30,7 @@ class InMemoryAppContainer(
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val finishSound = CountingFinishSound()
     override val undo = TaskUndo(tasks, reminders)
 
     companion object {

@@ -37,7 +37,8 @@ To update, install the newer file over the old one. Your tasks stay.
   colours of the lists mark the days with open tasks, grey for a task without a list.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
   chips. A new task goes to the list being shown (Home on All) unless another is picked.
-- **Finish:** tap the circle.
+- **Finish:** tap the circle. A short sound plays with it, unless the phone is silent or on
+  vibrate, or the sound is switched off in Settings.
 - **Subtasks:** listed under their task, each with its own circle. In the task, type one
   and press Enter for the next; the plus beside a subtask adds one under it, two levels in
   all. Ticking a subtask ticks the ones under it, but never finishes the task.
@@ -59,8 +60,8 @@ To update, install the newer file over the old one. Your tasks stay.
   opens the lists with everything in them.
 - **Add to calendar:** in a task with a day. The phone's calendar app opens with the title,
   time, notes and subtasks filled in, to be saved there. The repeat is not included.
-- **Settings:** on the Lists screen. Preset reminder times, backup, and whether
-  reminders can fire on time.
+- **Settings:** on the Lists screen. Preset reminder times, the finish sound, backup, and
+  whether reminders can fire on time.
 
 The app is always light. Android's accessibility setting "Make more apps dark" still
 darkens it.
@@ -110,4 +111,5 @@ Kotlin and Jetpack Compose in one module, with no Material library: `domain` (ru
 
 [MIT](LICENSE). The typeface is
 [Hanken Grotesk](https://fonts.google.com/specimen/Hanken+Grotesk), under the
-[SIL Open Font Licence](licenses/HankenGrotesk-OFL.txt).
+[SIL Open Font Licence](licenses/HankenGrotesk-OFL.txt). The finish sound was made for
+Todoloo and is under the MIT licence too.

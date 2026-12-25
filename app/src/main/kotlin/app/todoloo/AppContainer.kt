@@ -2,6 +2,7 @@ package app.todoloo
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.FinishSound
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
 import app.todoloo.domain.ReminderScheduler
@@ -27,6 +28,7 @@ interface AppContainer {
     val backup: BackupService
     val reminders: ReminderScheduler
     val reminderHealth: ReminderHealth
+    val finishSound: FinishSound
 
     /** Finishing, moving and deleting tasks so that it can be undone from any screen. */
     val undo: TaskUndo

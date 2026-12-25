@@ -38,7 +38,7 @@ interface ListActions {
     /**
      * Finishes the task after [holdMillis], during which its row is drawn finished (see
      * [ListViewModel.finishing]). The wait happens in the view model, so leaving the screen
-     * or turning the phone in the meantime does not lose the finish.
+     * or turning the phone in the meantime does not lose the finish. The sound comes at once.
      */
     fun complete(taskId: Long, holdMillis: Long = 0L)
     fun undo()
@@ -172,6 +172,7 @@ class ListViewModel(
     override fun complete(taskId: Long, holdMillis: Long) {
         if (taskId in _finishing.value) return
         _finishing.update { it + taskId }
+        container.finishSound.play()
         viewModelScope.launch {
             try {
                 if (holdMillis > 0) delay(holdMillis)

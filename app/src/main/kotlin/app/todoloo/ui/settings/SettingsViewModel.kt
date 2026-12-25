@@ -44,6 +44,8 @@ data class SettingsUiState(
     val presets: List<PresetUi>,
     /** Empty when reminders can fire on time. */
     val problems: List<ReminderProblem>,
+    /** Whether ticking off a task makes a sound. Null until it has been read. */
+    val finishSound: Boolean?,
     val backup: BackupNote?,
     /** Set once a picked file has been checked and is a good backup; null otherwise. */
     val importQuestion: ImportQuestion? = null,
@@ -57,13 +59,14 @@ data class SettingsUiState(
     val allWellLine: String get() = "Reminders can fire on time."
 
     companion object {
-        fun build(presets: List<LocalTime>, status: ReminderStatus, backup: BackupNote?) = SettingsUiState(
+        fun build(presets: List<LocalTime>, status: ReminderStatus, finishSound: Boolean?, backup: BackupNote?) = SettingsUiState(
             presets = presets.mapIndexed { i, t -> PresetUi(i, t, Formats.time(t)) },
             problems = buildList {
                 if (!status.notificationsAllowed) add(ReminderProblem.Notifications)
                 if (!status.exactAlarmsAllowed) add(ReminderProblem.ExactAlarms)
                 if (!status.batteryUnrestricted) add(ReminderProblem.Battery)
             },
+            finishSound = finishSound,
             backup = backup,
         )
 
@@ -83,6 +86,7 @@ data class SettingsUiState(
 /** What Settings can ask for. */
 interface SettingsActions {
     fun setPreset(index: Int, time: LocalTime)
+    fun setFinishSound(on: Boolean)
 
     /** Re-reads whether reminders can fire; called whenever the screen is shown or resumed. */
     fun refreshStatus()
@@ -114,8 +118,8 @@ interface SettingsActions {
 }
 
 /**
- * State and actions of Settings: the preset reminder times, the reminder status, and
- * export and import of the backup file. File streams are opened and used on [io].
+ * State and actions of Settings: the preset reminder times, the reminder status, the finish
+ * sound, and export and import of the backup file. File streams are opened and used on [io].
  */
 class SettingsViewModel(
     private val container: AppContainer,
@@ -129,18 +133,28 @@ class SettingsViewModel(
 
     val state: StateFlow<SettingsUiState> =
         combine(
-            combine(container.settings.observePresetTimes(), status, backupNote, SettingsUiState::build),
+            combine(
+                container.settings.observePresetTimes(),
+                status,
+                container.settings.observeFinishSound(),
+                backupNote,
+                SettingsUiState::build,
+            ),
             importQuestion,
             askForNotifications,
         ) { base, question, ask -> base.copy(importQuestion = question, askForNotifications = ask) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status.value, null),
+                SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status.value, finishSound = null, backup = null),
             )
 
     override fun setPreset(index: Int, time: LocalTime) {
         viewModelScope.launch { container.settings.setPresetTime(index, time) }
+    }
+
+    override fun setFinishSound(on: Boolean) {
+        viewModelScope.launch { container.settings.setFinishSound(on) }
     }
 
     override fun refreshStatus() {

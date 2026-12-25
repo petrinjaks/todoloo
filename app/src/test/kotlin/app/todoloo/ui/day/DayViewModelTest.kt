@@ -675,6 +675,7 @@ class DayViewModelTest {
         val vm = viewModelOnAll()
         vm.complete(11L, holdMillis = 380)
         assertEquals(setOf(11L), vm.finishing.value)
+        assertEquals("the sound does not wait", 1, container.finishSound.played)
         assertTrue("not yet stored", tasks().single { it.id == 11L }.completedAt == null)
         advanceTimeBy(400)
         assertTrue(tasks().single { it.id == 11L }.completedAt != null)
@@ -683,11 +684,26 @@ class DayViewModelTest {
     }
 
     @Test
+    fun `each task that is ticked off makes a sound, and nothing else does`() = test {
+        val vm = viewModelOnAll()
+        for (id in listOf(10L, 11L, 12L)) vm.complete(id, holdMillis = 380)
+        assertEquals(3, container.finishSound.played)
+        advanceTimeBy(400)
+        vm.undo()
+        vm.reopen(10L)
+        vm.setStepDone(102L, done = true)
+        vm.moveLater(13L)
+        vm.delete(14L)
+        assertEquals(3, container.finishSound.played)
+    }
+
+    @Test
     fun `a second tap during the hold does not finish twice`() = test {
         val vm = viewModel()
         val before = tasks().size
         vm.complete(13L, holdMillis = 380) // weekly: a second finish would add another occurrence
         vm.complete(13L, holdMillis = 380)
+        assertEquals(1, container.finishSound.played)
         advanceTimeBy(400)
         assertEquals(before + 1, tasks().size)
     }
