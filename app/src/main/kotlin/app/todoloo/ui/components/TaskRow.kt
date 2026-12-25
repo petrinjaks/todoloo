@@ -45,11 +45,11 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
@@ -331,7 +331,7 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, finishing: Boo
     }
 }
 
-/** The title of a task that was just ticked off: it is struck through in the direction it is read, and fades on the way. */
+/** The title of a task that was just ticked off: a line runs through it, starting at the check circle, and it fades on the way. */
 @Composable
 private fun FinishingTitle(title: String) {
     val reduce = rememberReduceMotion()
@@ -347,7 +347,7 @@ private fun FinishingTitle(title: String) {
             val left = text.getLineLeft(0)
             val right = text.getLineRight(0)
             val struckWidth = (right - left) * part(struck.value, 0f, 0.9f)
-            if (text.getBidiRunDirection(0) == ResolvedTextDirection.Ltr) {
+            if (layoutDirection == LayoutDirection.Ltr) {
                 clipRect(left = left + struckWidth) { this@drawWithContent.drawContent() }
                 clipRect(right = left + struckWidth) { drawStruck(text) }
             } else {

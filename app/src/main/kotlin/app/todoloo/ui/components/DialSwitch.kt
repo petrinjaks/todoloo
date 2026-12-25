@@ -13,11 +13,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 
-/** A switch: an ink outline with an ink knob on the left when off, filled with ink with the knob on the right when on. */
+/** A switch: an ink outline with an ink knob at its start when off, filled with ink with the knob at its end when on. */
 @Composable
 private fun DialSwitch(on: Boolean) {
     val moved by animateFloatAsState(if (on) 1f else 0f, dialTween(rememberReduceMotion()), label = "switch")
@@ -35,7 +36,7 @@ private fun DialSwitch(on: Boolean) {
         drawCircle(
             color = lerp(DialColors.Ink, DialColors.Panel, moved),
             radius = radius - 5.dp.toPx(),
-            center = Offset(radius + (size.width - 2 * radius) * moved, radius),
+            center = Offset(radius + (size.width - 2 * radius) * (if (layoutDirection == LayoutDirection.Ltr) moved else 1f - moved), radius),
         )
     }
 }

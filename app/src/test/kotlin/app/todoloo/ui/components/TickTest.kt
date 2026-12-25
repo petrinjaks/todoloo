@@ -10,10 +10,12 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -21,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.LayoutDirection
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -43,7 +46,7 @@ import java.time.Duration
 @Config(qualifiers = "w360dp-h200dp-xhdpi")
 class TickTest {
 
-    private var title by mutableStateOf("Send the revised offer")
+    private var direction by mutableStateOf(LayoutDirection.Ltr)
     private var finishing by mutableStateOf(false)
     private var stepDone by mutableStateOf(false)
     private var on by mutableStateOf<Boolean?>(null)
@@ -65,9 +68,11 @@ class TickTest {
 
     private fun show() {
         controller.get().setContent {
-            Column {
-                TaskRow(TaskRowModel(1, title, steps = listOf(StepUi(5, "Attach it", stepDone))), {}, {}, finishing = finishing)
-                SwitchRow("Sound", on, onChange = { on = it })
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                Column {
+                    TaskRow(TaskRowModel(1, "Send the revised offer", steps = listOf(StepUi(5, "Attach it", stepDone))), {}, {}, finishing = finishing)
+                    SwitchRow("Sound", on, onChange = { on = it })
+                }
             }
         }
         shadowOf(Looper.getMainLooper()).idle()
@@ -90,7 +95,7 @@ class TickTest {
     }
 
     @Test
-    fun `the title is struck through from its start to its end, and all of it is done before the row leaves`() {
+    fun `a line runs through the title from the circle on, and all of it is done before the row leaves`() {
         show()
         val start = ink(48, 100)
         val end = ink(160, 220)
@@ -109,18 +114,17 @@ class TickTest {
     }
 
     @Test
-    fun `a title that is read from the right is struck through from there`() {
-        title = "\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d4\u05d4\u05e6\u05e2\u05d4 \u05d4\u05de\u05e2\u05d5\u05d3\u05db\u05e0\u05ea"
+    fun `on a phone that is read from the right the line starts at the circle too`() {
+        direction = LayoutDirection.Rtl
         show()
-        val right = (48..340).last { ink(it, it + 1) > 0 }
-        val left = (48..340).first { ink(it, it + 1) > 0 }
-        val farLeft = ink(left, left + 20)
-        assertTrue("the title is long enough", right - left > 80 && farLeft > 20)
+        assertTrue("the circle is on the right", ink(316, 360) > 50 && ink(0, 44) == 0)
+        val left = (0..340).first { ink(it, it + 1) > 0 }
+        val end = ink(left, left + 40)
 
         finishing = true
         frames(5)
-        assertEquals(0, ink(right - 30, right + 1))
-        assertEquals(farLeft, ink(left, left + 20))
+        assertEquals("the title is struck through beside the circle", 0, ink(290, 312))
+        assertEquals("its other end is as it was", end, ink(left, left + 40))
         frames(20)
         assertEquals(0, ink(0, 360))
     }
