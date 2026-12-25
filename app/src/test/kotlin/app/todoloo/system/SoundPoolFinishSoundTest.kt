@@ -102,11 +102,23 @@ class SoundPoolFinishSoundTest {
     }
 
     @Test
-    fun `a sound that cannot be loaded does no harm`() {
-        LoadingSoundPool.works = false
-        sound.prepare()
-        repeat(2) { sound.play() }
-        assertEquals(0, played())
+    fun `a sound that cannot be loaded does no harm, and is tried again`() {
+        val uncaught = mutableListOf<Throwable>()
+        val thread = Thread.currentThread()
+        val handler = thread.uncaughtExceptionHandler
+        thread.setUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            LoadingSoundPool.works = false
+            sound.prepare()
+            repeat(2) { sound.play() }
+            assertEquals(0, played())
+            LoadingSoundPool.works = true
+            sound.play()
+            assertEquals(1, played())
+        } finally {
+            thread.uncaughtExceptionHandler = handler
+        }
+        assertEquals("nothing is thrown at the app", emptyList<Throwable>(), uncaught)
     }
 
     @Test

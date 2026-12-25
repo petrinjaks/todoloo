@@ -11,6 +11,7 @@ import app.todoloo.domain.SettingsRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,19 +48,32 @@ class SoundPoolFinishSound(
         SoundPool.Builder().setMaxStreams(MAX_STREAMS).setAudioAttributes(attributes).build()
     }
 
-    /** The id of the sound in the [pool] once it is loaded there, or an [IllegalStateException] when it cannot be. */
-    private val sound by lazy {
-        CompletableDeferred<Int>().also { loaded ->
-            fun fail() = loaded.completeExceptionally(IllegalStateException("It cannot be loaded"))
-            pool.setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded.complete(id) else fail() }
-            if (pool.load(context, R.raw.finish, 1) == 0) fail()
+    /** The id of the sound in the [pool], from when it is first needed. */
+    private var sound: Deferred<Int>? = null
+
+    /** The [sound] once it is loaded. When it cannot be, that is tried again the next time. */
+    private suspend fun loaded(): Int {
+        val loading = sound ?: load().also { sound = it }
+        try {
+            return loading.await()
+        } catch (e: IllegalStateException) {
+            if (sound === loading) sound = null
+            throw e
         }
     }
 
-    override fun prepare() = whenOn { sound.await() }
+    private fun load(): Deferred<Int> {
+        val result = CompletableDeferred<Int>()
+        fun fail() = result.completeExceptionally(IllegalStateException("It cannot be loaded"))
+        pool.setOnLoadCompleteListener { _, id, status -> if (status == 0) result.complete(id) else fail() }
+        if (pool.load(context, R.raw.finish, 1) == 0) fail()
+        return result
+    }
+
+    override fun prepare() = whenOn { loaded() }
 
     override fun play() = whenOn {
-        if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) pool.play(sound.await(), 1f, 1f, 0, 0, 1f)
+        if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) pool.play(loaded(), 1f, 1f, 0, 0, 1f)
     }
 
     private fun whenOn(block: suspend () -> Unit) {

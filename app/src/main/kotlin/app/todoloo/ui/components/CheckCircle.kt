@@ -11,7 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -57,12 +58,17 @@ fun CheckCircle(
     size: CheckSize = CheckSize.Row,
 ) {
     val reduce = rememberReduceMotion()
-    val ticked by animateFloatAsState(if (checked) 1f else 0f, if (checked) tickSpec(reduce) else dialTween(reduce), label = "check")
+    val ticked = animateFloatAsState(if (checked) 1f else 0f, if (checked) tickSpec(reduce) else dialTween(reduce), label = "check")
+    // How far it was ticked when it was unticked: from there all parts go straight back together.
+    val from = remember(checked) { Snapshot.withoutReadObservation { ticked.value } }
     Canvas(modifier.size(size.diameter)) {
         val radius = this.size.minDimension / 2f
-        val fill = part(ticked, 0f, 0.45f)
-        val swell = if (checked) sin(PI.toFloat() * part(ticked, 0.1f, 0.8f)) else 0f
-        val ring = if (checked && size == CheckSize.Row) part(ticked, 0.3f, 1f) else 0f
+        val reached = if (checked) ticked.value else from
+        val left = if (checked || from == 0f) 1f else ticked.value / from
+        val fill = part(reached, 0f, 0.45f) * left
+        val mark = part(reached, 0.25f, 0.65f) * left
+        val swell = sin(PI.toFloat() * part(reached, 0.1f, 0.8f)) * left
+        val ring = if (checked && size == CheckSize.Row) part(reached, 0.3f, 1f) else 0f
 
         if (ring > 0f && ring < 1f) {
             drawCircle(DialColors.Done, radius * (1f + 0.9f * ring), alpha = 1f - ring, style = Stroke(DialDimens.CheckStroke.toPx()))
@@ -71,7 +77,7 @@ fun CheckCircle(
             val stroke = DialDimens.CheckStroke.toPx()
             if (fill > 0f) drawCircle(DialColors.Done, radius * fill)
             drawCircle(lerp(DialColors.Ink, DialColors.Done, fill), radius - stroke / 2f, style = Stroke(stroke))
-            checkMark(part(ticked, 0.25f, 0.65f))
+            checkMark(mark)
         }
     }
 }
