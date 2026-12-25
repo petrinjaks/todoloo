@@ -83,6 +83,18 @@ class SettingsViewModelTest {
     private fun vm() = SettingsViewModel(container, io = dispatcher)
 
     @Test
+    fun `the finish sound is on until it is switched off, and follows what is stored`() = runTest(dispatcher) {
+        val vm = SettingsViewModel(container, dispatcher)
+        assertEquals(true, vm.state.value.finishSound)
+        vm.setFinishSound(false)
+        assertEquals(false, vm.state.value.finishSound)
+        assertFalse(memory.store.state.value.finishSound)
+        // As after an import.
+        memory.settings.setFinishSound(true)
+        assertEquals(true, vm.state.value.finishSound)
+    }
+
+    @Test
     fun `the three preset times are listed and can be changed`() = test {
         val vm = vm()
         assertEquals(listOf("07:00", "14:55", "19:00"), vm.state.value.presets.map { it.label })

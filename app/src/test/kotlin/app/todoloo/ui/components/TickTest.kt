@@ -1,0 +1,160 @@
+package app.todoloo.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Looper
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
+
+/** What is drawn while a task is ticked off, and the switch for its sound. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h200dp-xhdpi")
+class TickTest {
+
+    private var finishing by mutableStateOf(false)
+    private var stepDone by mutableStateOf(false)
+    private var on by mutableStateOf<Boolean?>(null)
+    private lateinit var controller: ActivityController<ComponentActivity>
+    private lateinit var composeView: View
+
+    @Before
+    fun createActivity() {
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    }
+
+    /** An activity left open keeps Compose from drawing in the test classes that run after this one. */
+    @After
+    fun closeActivity() {
+        ShadowChoreographer.setPaused(false)
+        controller.pause().stop().destroy()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+    }
+
+    private fun show() {
+        controller.get().setContent {
+            Column {
+                TaskRow(TaskRowModel(1, "Send the revised offer", steps = listOf(StepUi(5, "Attach it", stepDone))), {}, {}, finishing = finishing)
+                SwitchRow("Sound", on, onChange = { on = it })
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeView = checkNotNull(controller.get().window.decorView.findRoot())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME))
+    }
+
+    private fun frames(count: Int) = repeat(count) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME)) }
+
+    /** How many pixels between [left] and [right], in dp, are as dark as ink in the row of the task, or of its step. */
+    private fun ink(left: Int, right: Int, step: Boolean = false): Int {
+        val bitmap = Bitmap.createBitmap(composeView.width, composeView.height, Bitmap.Config.ARGB_8888)
+        composeView.draw(Canvas(bitmap))
+        val top = if (step) 44 else 0
+        return (left * 2 until right * 2).sumOf { x ->
+            (top * 2 until (top + 40) * 2).count { y -> bitmap.getPixel(x, y).let { Color.alpha(it) == 255 && Color.red(it) < 90 } }
+        }
+    }
+
+    @Test
+    fun `the title is struck through from its start to its end, and all of it is done before the row leaves`() {
+        show()
+        val start = ink(48, 100)
+        val end = ink(160, 220)
+        assertTrue("the title and the circle are ink", start > 100 && end > 100 && ink(0, 44) > 50)
+
+        finishing = true
+        frames(5)
+        assertEquals("the start of the title is struck through", 0, ink(48, 80))
+        assertEquals("its end is as it was", end, ink(200, 220) + ink(160, 200))
+        frames((DialMotion.FINISH_HOLD / FRAME).toInt() - 5)
+        assertEquals(0, ink(0, 360))
+
+        finishing = false
+        frames(30)
+        assertEquals("a task that could not be finished is as before", start, ink(48, 100))
+    }
+
+    @Test
+    fun `without animations a ticked task has its finished look at once`() {
+        Settings.Global.putFloat(controller.get().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        show()
+        finishing = true
+        stepDone = true
+        frames(2)
+        assertEquals(0, ink(0, 360))
+        assertEquals(0, ink(0, 360, step = true))
+    }
+
+    @Test
+    fun `a subtask is ticked and unticked`() {
+        show()
+        val open = ink(30, 60, step = true)
+        assertTrue(open > 50)
+        stepDone = true
+        frames(30)
+        assertEquals(0, ink(30, 60, step = true))
+        stepDone = false
+        frames(30)
+        assertEquals(open, ink(30, 60, step = true))
+    }
+
+    @Test
+    fun `the whole row is the switch, once it is known whether it is on`() {
+        show()
+        assertNull(row().config.getOrNull(SemanticsProperties.ToggleableState))
+        on = true
+        frames(20)
+        assertEquals(ToggleableState.On, row().config[SemanticsProperties.ToggleableState])
+        assertEquals(Role.Switch, row().config[SemanticsProperties.Role])
+        assertTrue(row().config[SemanticsActions.OnClick].action!!())
+        frames(20)
+        assertEquals(false, on)
+        assertEquals(ToggleableState.Off, row().config[SemanticsProperties.ToggleableState])
+    }
+
+    private fun row(): SemanticsNode = (composeView as RootForTest).semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+        .single { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Sound" } }
+
+    private fun View.findRoot(): View? = when {
+        this is RootForTest -> this
+        this is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).findRoot() }
+        else -> null
+    }
+
+    private companion object {
+        const val FRAME = 16L
+    }
+}

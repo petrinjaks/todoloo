@@ -191,7 +191,7 @@ interface SettingsRepository {
 
     suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter)
 
-    /** Whether finishing a task makes a sound: on until changed. Stored only; there is no sound yet. */
+    /** Whether ticking off a task makes a sound, see [FinishSound]: on until changed. */
     fun observeFinishSound(): Flow<Boolean>
 
     suspend fun setFinishSound(on: Boolean)

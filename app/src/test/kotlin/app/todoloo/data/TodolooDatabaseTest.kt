@@ -76,6 +76,18 @@ class TodolooDatabaseTest {
     }
 
     @Test
+    fun `the finish sound stays off after closing and reopening the database file`() = runBlocking {
+        val first = DataModule(context, clock, RecordingReminderScheduler())
+        assertTrue(first.settings.observeFinishSound().first())
+        first.settings.setFinishSound(false)
+        first.database.close()
+
+        val second = DataModule(context, clock, RecordingReminderScheduler())
+        assertFalse(second.settings.observeFinishSound().first())
+        second.database.close()
+    }
+
+    @Test
     fun `Home exists from the first query`() = runBlocking {
         val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
         val home = data.database.lists().all().single()
