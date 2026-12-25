@@ -99,7 +99,7 @@ interface TaskRepository {
     suspend fun delete(taskId: Long): TaskDetail?
 
     /**
-     * Reverses [delete]: the task and its steps are back exactly as they were, ids included.
+     * Reverses [delete]: the task and its steps are back as they were, ids included, and in their place.
      * If the list is gone by now, the task goes to Home. Does nothing when the task exists.
      */
     suspend fun restore(deleted: TaskDetail)

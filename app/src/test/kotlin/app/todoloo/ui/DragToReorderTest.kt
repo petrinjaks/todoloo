@@ -444,6 +444,33 @@ class DragToReorderTest {
     }
 
     @Test
+    fun `a task that leaves during its slow drop animation does not take the next held one with it`() {
+        Settings.Global.putFloat(controller.get().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 10f)
+        idle(20)
+        click("All")
+        val order = listOf("Send the revised offer", "Water the plants", "Pick up parcel", "Renew passport")
+        frameByFrame {
+            hold("Call the supplier")
+            moveBy(50f)
+            send(MotionEvent.ACTION_UP)
+            frames(5)
+            runBlocking { container.tasks.complete(10) }
+            frames(2)
+            hold("Water the plants")
+            moveBy(-50f)
+            // Longer than the first drop takes.
+            frames(120)
+            assertEquals(order, shownOf(order))
+            send(MotionEvent.ACTION_UP)
+        }
+        repeat(6) { settle() }
+        assertEquals(order, storedToday())
+        assertEquals(order, shownOf(order))
+        hold("Renew passport")
+        lift()
+    }
+
+    @Test
     fun `TalkBack can move a task up and down`() {
         click("All")
         assertEquals(listOf("Move to tomorrow", "Delete", "Move down"), spokenActions("Call the supplier"))

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Density
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.Serializable
@@ -142,6 +143,7 @@ class RowDrag internal constructor(
         when {
             // The held task was finished, deleted or moved to another day.
             held != null && rowOf(held) == null -> {
+                dropping?.cancel()
                 down = false
                 lifted = null
                 move = null
@@ -220,20 +222,20 @@ class RowDrag internal constructor(
         down = false
         val to = move?.let { placeTakenBy(it) }
         if (dropped && to != null) store(held.id, to) else if (move != null) arrange(null)
-        scope.launch {
-            try {
-                // The last move is laid out at the end of a frame.
-                repeat(2) { if (layoutIsOld) withFrameNanos {} }
-                if (dropped) launch { bringIntoView(held) }
-                val from = top
-                animate(0f, 1f, animationSpec = dialTween(reduce)) { part, _ ->
-                    itemOf(held)?.let { top = from + (it.offset - from) * part }
-                }
-            } finally {
-                lifted = null
+        dropping = scope.launch {
+            // The last move is laid out at the end of a frame.
+            repeat(2) { if (layoutIsOld) withFrameNanos {} }
+            if (dropped) launch { bringIntoView(held) }
+            val from = top
+            animate(0f, 1f, animationSpec = dialTween(reduce)) { part, _ ->
+                itemOf(held)?.let { top = from + (it.offset - from) * part }
             }
+            lifted = null
         }
     }
+
+    /** Takes the [lifted] row to its place after the finger let go of it. */
+    private var dropping: Job? = null
 
     /** Scrolls as far as it takes to see all of a dropped row, whose place can be out of view beside a tall one. */
     private suspend fun bringIntoView(key: RowKey) {
