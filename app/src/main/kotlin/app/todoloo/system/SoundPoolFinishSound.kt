@@ -21,8 +21,8 @@ import kotlinx.coroutines.launch
 
 /**
  * [FinishSound] with a [SoundPool], which holds the decoded sound and lets several overlap when
- * tasks are ticked off quickly. All of it happens on [background], one thing after the other,
- * so that a tick never waits for the audio system.
+ * tasks are ticked off quickly. It is called on [background] only, one thing after the other, so
+ * that a tick never waits for the audio system.
  *
  * It is a system sound: it has the volume of those, and as it does not ask for audio focus,
  * music plays on as it is. Nothing is loaded while the setting is off.
@@ -47,11 +47,12 @@ class SoundPoolFinishSound(
         SoundPool.Builder().setMaxStreams(MAX_STREAMS).setAudioAttributes(attributes).build()
     }
 
-    /** The id of the sound in the [pool] once it is loaded there. */
+    /** The id of the sound in the [pool] once it is loaded there, or an [IllegalStateException] when it cannot be. */
     private val sound by lazy {
         CompletableDeferred<Int>().also { loaded ->
-            pool.setOnLoadCompleteListener { _, id, _ -> loaded.complete(id) }
-            pool.load(context, R.raw.finish, 1)
+            fun fail() = loaded.completeExceptionally(IllegalStateException("It cannot be loaded"))
+            pool.setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded.complete(id) else fail() }
+            if (pool.load(context, R.raw.finish, 1) == 0) fail()
         }
     }
 

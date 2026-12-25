@@ -192,7 +192,7 @@ fun SettingsScreen(
 
                 SectionLabel("Finished tasks")
                 DialPanel {
-                    SwitchRow("Sound when a task is ticked off", state.finishSound, actions::setFinishSound, showDivider = false)
+                    SwitchRow("Finish sound", state.finishSound, actions::setFinishSound, showDivider = false)
                 }
 
                 SectionLabel("Backup")

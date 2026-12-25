@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -329,7 +331,7 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, finishing: Boo
     }
 }
 
-/** The title of a task that was just ticked off: it is struck through from its start to its end, and fades on the way. */
+/** The title of a task that was just ticked off: it is struck through in the direction it is read, and fades on the way. */
 @Composable
 private fun FinishingTitle(title: String) {
     val reduce = rememberReduceMotion()
@@ -342,12 +344,22 @@ private fun FinishingTitle(title: String) {
         onTextLayout = { layout = it },
         modifier = Modifier.drawWithContent {
             val text = layout ?: return@drawWithContent
-            val end = text.getLineRight(0) * part(struck.value, 0f, 0.9f)
-            clipRect(left = end) { this@drawWithContent.drawContent() }
-            clipRect(right = end) { drawText(text, DialColors.Done, textDecoration = TextDecoration.LineThrough) }
+            val left = text.getLineLeft(0)
+            val right = text.getLineRight(0)
+            val struckWidth = (right - left) * part(struck.value, 0f, 0.9f)
+            if (text.getBidiRunDirection(0) == ResolvedTextDirection.Ltr) {
+                clipRect(left = left + struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(right = left + struckWidth) { drawStruck(text) }
+            } else {
+                clipRect(right = right - struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(left = right - struckWidth) { drawStruck(text) }
+            }
         },
     )
 }
+
+private fun DrawScope.drawStruck(text: TextLayoutResult) =
+    drawText(text, DialColors.Done, textDecoration = TextDecoration.LineThrough)
 
 /** The hairline under a row, inset to the panel padding. */
 internal fun Modifier.divider(): Modifier = drawBehind {

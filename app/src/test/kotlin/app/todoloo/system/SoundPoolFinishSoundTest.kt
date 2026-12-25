@@ -34,11 +34,12 @@ class SoundPoolFinishSoundTest {
         @Implementation
         override fun load(context: Context, resId: Int, priority: Int): Int {
             made = this
-            return super.load(context, resId, priority).also { notifyResourceLoaded(resId, true) }
+            return super.load(context, resId, priority).also { notifyResourceLoaded(resId, works) }
         }
 
         companion object {
             var made: LoadingSoundPool? = null
+            var works = true
         }
     }
 
@@ -50,6 +51,7 @@ class SoundPoolFinishSoundTest {
     @Before
     fun nothingLoadedYet() {
         LoadingSoundPool.made = null
+        LoadingSoundPool.works = true
     }
 
     private fun played(): Int {
@@ -97,6 +99,14 @@ class SoundPoolFinishSoundTest {
         settings.setFinishSound(false)
         sound.play()
         assertEquals(1, played())
+    }
+
+    @Test
+    fun `a sound that cannot be loaded does no harm`() {
+        LoadingSoundPool.works = false
+        sound.prepare()
+        repeat(2) { sound.play() }
+        assertEquals(0, played())
     }
 
     @Test

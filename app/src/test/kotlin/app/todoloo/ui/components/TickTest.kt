@@ -43,6 +43,7 @@ import java.time.Duration
 @Config(qualifiers = "w360dp-h200dp-xhdpi")
 class TickTest {
 
+    private var title by mutableStateOf("Send the revised offer")
     private var finishing by mutableStateOf(false)
     private var stepDone by mutableStateOf(false)
     private var on by mutableStateOf<Boolean?>(null)
@@ -65,7 +66,7 @@ class TickTest {
     private fun show() {
         controller.get().setContent {
             Column {
-                TaskRow(TaskRowModel(1, "Send the revised offer", steps = listOf(StepUi(5, "Attach it", stepDone))), {}, {}, finishing = finishing)
+                TaskRow(TaskRowModel(1, title, steps = listOf(StepUi(5, "Attach it", stepDone))), {}, {}, finishing = finishing)
                 SwitchRow("Sound", on, onChange = { on = it })
             }
         }
@@ -105,6 +106,23 @@ class TickTest {
         finishing = false
         frames(30)
         assertEquals("a task that could not be finished is as before", start, ink(48, 100))
+    }
+
+    @Test
+    fun `a title that is read from the right is struck through from there`() {
+        title = "\u05e9\u05dc\u05d7 \u05d0\u05ea \u05d4\u05d4\u05e6\u05e2\u05d4 \u05d4\u05de\u05e2\u05d5\u05d3\u05db\u05e0\u05ea"
+        show()
+        val right = (48..340).last { ink(it, it + 1) > 0 }
+        val left = (48..340).first { ink(it, it + 1) > 0 }
+        val farLeft = ink(left, left + 20)
+        assertTrue("the title is long enough", right - left > 80 && farLeft > 20)
+
+        finishing = true
+        frames(5)
+        assertEquals(0, ink(right - 30, right + 1))
+        assertEquals(farLeft, ink(left, left + 20))
+        frames(20)
+        assertEquals(0, ink(0, 360))
     }
 
     @Test
