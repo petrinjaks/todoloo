@@ -47,7 +47,9 @@ private const val DELETE_AFTER = "Delete finished tasks after"
 fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> Unit, onNotNow: () -> Unit) {
     var after by rememberSaveable { mutableStateOf(question.after) }
     val ready by rememberReady(question)
-    val due = question.due.getValue(after).size
+    // What the button says. A tap on it does nothing once another choice was tapped that it does not show yet.
+    val shown = after
+    val due = question.due.getValue(shown).size
     val notNow = { if (ready) onNotNow() }
 
     DialSheet(
@@ -63,7 +65,7 @@ fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> U
                 Chip(
                     label = if (due == 0) "Save" else "Delete ${Words.count(due, "task")}",
                     selected = true,
-                    onClick = { if (ready) onChoose(after) },
+                    onClick = { if (ready && after == shown) onChoose(shown) },
                     surface = ChipSurface.Panel,
                 )
             }
@@ -72,9 +74,9 @@ fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> U
         SheetTitle("Delete old finished tasks?")
         Explanation("Finished tasks are deleted for good some time after they were finished, when the app starts. $WITH_THEM")
         SheetLabel(DELETE_AFTER)
-        AfterChips(after, onChoose = { if (ready) after = it })
+        AfterChips(shown, onChoose = { if (ready) after = it })
         DialText(
-            text = Words.dueNow(after, due),
+            text = Words.dueNow(shown, due),
             style = DialType.Caption,
             maxLines = 2,
             modifier = Modifier

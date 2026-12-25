@@ -168,8 +168,8 @@ class CleanUpAtStartTest {
         idle(400)
         waitUntilReady()
         tap("30 days")
-        val delete = checkNotNull(node("Delete 3 tasks")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
-        val notNow = checkNotNull(node("Not now")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+        val delete = action("Delete 3 tasks")
+        val notNow = action("Not now")
         // The second one comes before the sheet is gone.
         assertTrue(notNow())
         assertTrue(delete())
@@ -201,6 +201,22 @@ class CleanUpAtStartTest {
     }
 
     @Test
+    fun `the button does nothing while it still shows the number of the choice before`() {
+        startApp()
+        idle(400)
+        waitUntilReady()
+        val choose = action("30 days")
+        val delete = action("Delete 2 tasks")
+        assertTrue(choose())
+        assertTrue(delete())
+        idle(500)
+        assertFalse(container.store.state.value.deleteFinishedAfterChosen)
+        assertEquals(setOf(40L, 100L, 101L), old())
+        tap("Delete 3 tasks")
+        assertEquals(emptySet<Long>(), old())
+    }
+
+    @Test
     fun `when one more task has become due by a change, it is asked again with the new number`() {
         val finished = clock.now.minus(200, ChronoUnit.DAYS)
         runBlocking {
@@ -211,7 +227,7 @@ class CleanUpAtStartTest {
         waitUntilReady()
         runBlocking { container.tasks.update(container.tasks.getTask(200)!!.copy(day = SampleData.REFERENCE_DAY)) }
         // The second tap of a double tap, before the new number shows.
-        val delete = checkNotNull(node("Delete 2 tasks")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+        val delete = action("Delete 2 tasks")
         repeat(2) { assertTrue(delete()) }
         idle(500)
         assertFalse(container.store.state.value.deleteFinishedAfterChosen)
@@ -366,10 +382,14 @@ class CleanUpAtStartTest {
     }
 
     private fun tap(label: String) {
-        val node = checkNotNull(node(label)) { "$label does not show" }
-        val tap = checkNotNull(node.config.getOrNull(SemanticsActions.OnClick)?.action) { "$label cannot be tapped" }
-        assertTrue(tap())
+        assertTrue(action(label)())
         idle(500)
+    }
+
+    /** What a tap on [label] does as long as the screen is not drawn again. */
+    private fun action(label: String): () -> Boolean {
+        val node = checkNotNull(node(label)) { "$label does not show" }
+        return checkNotNull(node.config.getOrNull(SemanticsActions.OnClick)?.action) { "$label cannot be tapped" }
     }
 
     /** What shows or is described by [label]; something that can be tapped comes first. */
