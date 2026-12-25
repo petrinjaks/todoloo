@@ -97,7 +97,9 @@ fun TodolooRoot(
                 Screen.Settings -> SettingsRoute(onBack = back, onRemindersRestored = askForNotifications)
             }
             // Not over an open task. It waits until that is closed.
-            question?.takeIf { nav.openTask == null }?.let { CleanUpSheet(it, cleanUp::choose, cleanUp::notNow) }
+            question?.takeIf { nav.openTask == null }?.let { asked ->
+                CleanUpSheet(asked, onChoose = { cleanUp.choose(asked, it) }, onNotNow = cleanUp::notNow)
+            }
             nav.openTask?.let { taskId ->
                 key(taskId) {
                     TaskDetailRoute(

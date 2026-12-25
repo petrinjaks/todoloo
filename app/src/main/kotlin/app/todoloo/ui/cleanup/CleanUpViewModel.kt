@@ -56,9 +56,13 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
         _question.value = null
     }
 
-    /** The answer. When it no longer fits what is stored, nothing happened and it is asked again with what does. */
-    fun choose(after: DeleteFinishedAfter) {
-        val asked = _question.value ?: return
+    /**
+     * The answer to [asked], the question on the screen. A second tap before the screen changes
+     * does nothing when it was put off, or replaced by a new one. When the answer no longer fits
+     * what is stored, nothing happened and it is asked again with what does.
+     */
+    fun choose(asked: CleanUpQuestion, after: DeleteFinishedAfter) {
+        if (_question.value != asked) return
         launchCleanUp {
             _question.value = if (container.cleanUp.answer(asked, after)) null else container.cleanUp.question()
         }

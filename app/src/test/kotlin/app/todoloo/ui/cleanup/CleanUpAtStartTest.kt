@@ -168,7 +168,11 @@ class CleanUpAtStartTest {
         idle(400)
         waitUntilReady()
         tap("30 days")
-        tap("Not now")
+        val delete = checkNotNull(node("Delete 3 tasks")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+        val notNow = checkNotNull(node("Not now")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+        // The second one comes before the sheet is gone.
+        assertTrue(notNow())
+        assertTrue(delete())
         idle(5_000)
         assertNull(node(TITLE))
         assertEquals(DeleteFinishedAfter.DAYS_90, container.store.state.value.deleteFinishedAfter)
@@ -206,7 +210,10 @@ class CleanUpAtStartTest {
         idle(400)
         waitUntilReady()
         runBlocking { container.tasks.update(container.tasks.getTask(200)!!.copy(day = SampleData.REFERENCE_DAY)) }
-        tap("Delete 2 tasks")
+        // The second tap of a double tap, before the new number shows.
+        val delete = checkNotNull(node("Delete 2 tasks")?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+        repeat(2) { assertTrue(delete()) }
+        idle(500)
         assertFalse(container.store.state.value.deleteFinishedAfterChosen)
         assertEquals(setOf(40L, 100L, 101L), old())
         tap("Delete 3 tasks")
