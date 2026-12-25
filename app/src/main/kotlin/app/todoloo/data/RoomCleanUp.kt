@@ -5,7 +5,7 @@ import app.todoloo.domain.CleanUp
 import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
 import java.time.Clock
-import java.time.ZonedDateTime
+import java.time.Instant
 
 /**
  * [CleanUp] on the Room database. A finished task has no alarm and no notification, so the
@@ -18,27 +18,29 @@ class RoomCleanUp(private val db: TodolooDatabase, private val clock: Clock) : C
     private suspend fun settings(): Map<String, String> = db.settings().all().associate { it.key to it.value }
 
     /** Epoch milliseconds, or null when nothing is ever deleted. */
-    private fun cutOff(after: DeleteFinishedAfter): Long? =
-        after.cutOff(ZonedDateTime.now(clock))?.toInstant()?.toEpochMilli()
+    private fun cutOff(after: DeleteFinishedAfter, at: Instant): Long? =
+        after.cutOff(at.atZone(clock.zone))?.toInstant()?.toEpochMilli()
 
     override suspend fun question(): CleanUpQuestion? {
         val settings = settings()
         if (RoomSettingsRepository.deleteFinishedAfterChosen(settings)) return null
         val after = RoomSettingsRepository.deleteFinishedAfterFrom(settings)
-        val now = cutOff(after) ?: return null
-        if (tasks.countFinishedUpTo(now) == 0) return null
+        val at = clock.instant()
+        val cutOff = cutOff(after, at) ?: return null
+        if (tasks.countFinishedUpTo(cutOff) == 0) return null
         return CleanUpQuestion(
             after = after,
-            due = DeleteFinishedAfter.entries.associateWith { choice -> cutOff(choice)?.let { tasks.countFinishedUpTo(it) } ?: 0 },
+            due = DeleteFinishedAfter.entries.associateWith { choice -> cutOff(choice, at)?.let { tasks.countFinishedUpTo(it) } ?: 0 },
+            at = at,
         )
     }
 
     /** The setting is read in the transaction that deletes, so an import in between is never cleaned up by the old one. */
-    override suspend fun run(): Int = db.withTransaction {
+    override suspend fun run(at: Instant?): Int = db.withTransaction {
         val settings = settings()
         val cutOff = RoomSettingsRepository.deleteFinishedAfterFrom(settings)
             .takeIf { RoomSettingsRepository.deleteFinishedAfterChosen(settings) }
-            ?.let(::cutOff)
+            ?.let { cutOff(it, at ?: clock.instant()) }
         if (cutOff == null) 0 else tasks.deleteFinishedUpTo(cutOff)
     }
 }

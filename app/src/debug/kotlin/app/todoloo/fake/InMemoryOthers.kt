@@ -27,7 +27,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZonedDateTime
 
 /** [ListRepository] over an [InMemoryStore]. */
 class InMemoryListRepository(private val store: InMemoryStore) : ListRepository {
@@ -109,19 +108,20 @@ class InMemorySettingsRepository(private val store: InMemoryStore) : SettingsRep
 /** [CleanUp] over an [InMemoryStore]. */
 class InMemoryCleanUp(private val store: InMemoryStore, private val clock: Clock) : CleanUp {
 
-    private fun MemoryState.due(after: DeleteFinishedAfter): List<Task> {
-        val cutOff = after.cutOff(ZonedDateTime.now(clock))?.toInstant() ?: return emptyList()
+    private fun MemoryState.due(after: DeleteFinishedAfter, at: Instant): List<Task> {
+        val cutOff = after.cutOff(at.atZone(clock.zone))?.toInstant() ?: return emptyList()
         return tasks.filter { task -> task.day != null && task.completedAt?.isAfter(cutOff) == false }
     }
 
     override suspend fun question(): CleanUpQuestion? {
         val s = store.state.value
-        if (s.deleteFinishedAfterChosen || s.due(s.deleteFinishedAfter).isEmpty()) return null
-        return CleanUpQuestion(s.deleteFinishedAfter, DeleteFinishedAfter.entries.associateWith { s.due(it).size })
+        val at = clock.instant()
+        if (s.deleteFinishedAfterChosen || s.due(s.deleteFinishedAfter, at).isEmpty()) return null
+        return CleanUpQuestion(s.deleteFinishedAfter, DeleteFinishedAfter.entries.associateWith { s.due(it, at).size }, at)
     }
 
-    override suspend fun run(): Int = store.mutate { s ->
-        val due = if (s.deleteFinishedAfterChosen) s.due(s.deleteFinishedAfter).toSet() else emptySet()
+    override suspend fun run(at: Instant?): Int = store.mutate { s ->
+        val due = if (s.deleteFinishedAfterChosen) s.due(s.deleteFinishedAfter, at ?: clock.instant()).toSet() else emptySet()
         val ids = due.map { it.id }.toSet()
         s.copy(tasks = s.tasks - due, steps = s.steps.filter { it.taskId !in ids }) to due.size
     }

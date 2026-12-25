@@ -61,8 +61,9 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Add to calendar:** in a task with a day. The phone's calendar app opens with the title,
   time, notes and subtasks filled in, to be saved there. The repeat is not included.
 - **Clean-up:** finished tasks are deleted for good 90 days after they were finished, or
-  after 30 days, 1 year or never, as chosen in Settings. The app asks before the first time,
-  also after an import. Tasks without a day are kept.
+  after 30 days, 1 year or never. Nothing is deleted before that was chosen, in Settings or
+  when the app asks because tasks are old enough; after an import it is chosen anew. Tasks
+  without a day are kept.
 - **Settings:** on the Lists screen. Preset reminder times, how long finished tasks are
   kept, the finish sound, backup, and whether reminders can fire on time.
 

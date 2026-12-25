@@ -1,11 +1,13 @@
 package app.todoloo.ui.cleanup
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
 import app.todoloo.domain.CleanUp
 import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +27,24 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
     val question: StateFlow<CleanUpQuestion?> = _question.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        launchCleanUp {
             delay(ASK_AFTER_MILLIS)
             _question.value = container.cleanUp.question()
             delay(DELETE_AFTER_MILLIS)
             container.cleanUp.run()
+        }
+    }
+
+    /** A clean-up that fails, on a phone without free storage for example, must not end the app at each start. */
+    private fun launchCleanUp(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Todoloo", "Cleaning up finished tasks failed", e)
+            }
         }
     }
 
@@ -38,12 +53,13 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
         _question.value = null
     }
 
-    /** Stores how long finished tasks are kept, and deletes the ones that are due by that. */
+    /** The answer: stores how long finished tasks are kept, and deletes the ones that the question counted for that. */
     fun choose(after: DeleteFinishedAfter) {
+        val asked = _question.value ?: return
         _question.value = null
-        viewModelScope.launch {
+        launchCleanUp {
             container.settings.setDeleteFinishedAfter(after)
-            container.cleanUp.run()
+            container.cleanUp.run(asked.at)
         }
     }
 

@@ -11,8 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.CalendarEvent
-import app.todoloo.domain.NewTask
 import app.todoloo.domain.DeleteFinishedAfter
+import app.todoloo.domain.NewTask
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatRule

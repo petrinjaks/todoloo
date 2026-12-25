@@ -1,5 +1,6 @@
 package app.todoloo.ui.cleanup
 
+import android.database.sqlite.SQLiteFullException
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -12,11 +13,16 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import app.todoloo.AppContainer
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskDetail
+import app.todoloo.domain.TestClock
+import app.todoloo.fake.FixedTodaySource
 import app.todoloo.fake.InMemoryAppContainer
+import app.todoloo.fake.SampleData
 import app.todoloo.ui.TodolooRoot
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,6 +40,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 /** The clean-up when the app starts, through the whole app: the question before the first one, and the choice in Settings. */
@@ -41,7 +48,21 @@ import java.time.temporal.ChronoUnit
 @Config(qualifiers = "w360dp-h720dp-mdpi")
 class CleanUpAtStartTest {
 
-    private val container = InMemoryAppContainer.preview()
+    private val clock = TestClock(SampleData.REFERENCE_DAY.atTime(10, 0).toInstant(ZoneOffset.UTC))
+    private val memory =
+        InMemoryAppContainer(clock, FixedTodaySource(SampleData.REFERENCE_DAY), SampleData.seed(SampleData.REFERENCE_DAY, ZoneOffset.UTC))
+
+    /** What a clean-up fails with, if it does. */
+    private var failure: Exception? = null
+    private val container = object : AppContainer by memory {
+        val store get() = memory.store
+        override val cleanUp = object : CleanUp by memory.cleanUp {
+            override suspend fun run(at: Instant?): Int {
+                failure?.let { throw it }
+                return memory.cleanUp.run(at)
+            }
+        }
+    }
     private var controller: ActivityController<ComponentActivity>? = null
     private lateinit var composeView: View
 
@@ -70,13 +91,17 @@ class CleanUpAtStartTest {
     private fun startApp() {
         closeApp()
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup().also { controller = it }
-        started.get().setContent {
+        show(started.get())
+    }
+
+    private fun show(activity: ComponentActivity) {
+        activity.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 TodolooRoot(requestedDay = null, onRequestedDayHandled = {})
             }
         }
         shadowOf(Looper.getMainLooper()).idle()
-        composeView = checkNotNull(started.get().window.decorView.findRoot())
+        composeView = checkNotNull(activity.window.decorView.findRoot())
     }
 
     private fun old(): Set<Long> =
@@ -88,7 +113,8 @@ class CleanUpAtStartTest {
         startApp()
         idle(400)
         assertNotNull(node(TITLE))
-        // A tap that was meant for what was there before.
+        // Taps that were meant for what was there before.
+        tap("30 days")
         tap("Delete 2 tasks")
         idle(5_000)
         assertEquals(setOf(40L, 100L, 101L), old())
@@ -111,14 +137,14 @@ class CleanUpAtStartTest {
     fun `each choice says what it deletes, and Never deletes nothing`() {
         startApp()
         idle(400)
-        assertNotNull(node("2 tasks are older and are deleted now."))
+        assertNotNull(node("2 tasks are older and would be deleted now."))
+        waitUntilReady()
         tap("30 days")
-        assertNotNull(node("3 tasks are older and are deleted now."))
+        assertNotNull(node("3 tasks are older and would be deleted now."))
         assertNotNull(node("Delete 3 tasks"))
         tap("1 year")
         assertNotNull(node("No task is that old yet."))
         tap("Never")
-        waitUntilReady()
         tap("Save")
         idle(5_000)
         assertEquals(DeleteFinishedAfter.NEVER, container.store.state.value.deleteFinishedAfter)
@@ -132,8 +158,8 @@ class CleanUpAtStartTest {
     fun `Not now deletes nothing, and it is asked again at the next start`() {
         startApp()
         idle(400)
-        tap("30 days")
         waitUntilReady()
+        tap("30 days")
         tap("Not now")
         idle(5_000)
         assertNull(node(TITLE))
@@ -142,6 +168,47 @@ class CleanUpAtStartTest {
         startApp()
         idle(5_000)
         assertNotNull(node(TITLE))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `an answer days later deletes as many as it says`() {
+        startApp()
+        idle(400)
+        waitUntilReady()
+        tap("30 days")
+        val finished = clock.now.minus(29, ChronoUnit.DAYS)
+        runBlocking {
+            container.tasks.restore(
+                TaskDetail(Task(29, "Old 29", day = SampleData.REFERENCE_DAY, createdAt = finished, completedAt = finished), emptyList()),
+            )
+        }
+        clock.advanceSeconds(3L * 24 * 60 * 60)
+        tap("Delete 3 tasks")
+        assertEquals(emptySet<Long>(), old())
+        assertTrue("this one was not counted", container.store.state.value.tasks.any { it.id == 29L })
+    }
+
+    @Test
+    fun `the question is still there after a rotation, with what was picked`() {
+        startApp()
+        idle(400)
+        waitUntilReady()
+        tap("30 days")
+        val rotated = checkNotNull(controller).recreate().get()
+        show(rotated)
+        idle(400)
+        assertNotNull(node("Delete 3 tasks"))
+        assertEquals(setOf(40L, 100L, 101L), old())
+    }
+
+    @Test
+    fun `a clean-up that fails leaves the app running`() {
+        runBlocking { container.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_90) }
+        failure = SQLiteFullException("no room")
+        startApp()
+        idle(5_000)
+        assertNotNull(node("Pick up parcel"))
         assertEquals(setOf(40L, 100L, 101L), old())
     }
 

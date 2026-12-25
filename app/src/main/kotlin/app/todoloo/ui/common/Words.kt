@@ -41,12 +41,12 @@ object Words {
         DeleteFinishedAfter.NEVER -> "Never"
     }
 
-    /** "12 tasks are older and are deleted now.": what choosing [after] does at once to [due] tasks. */
+    /** "12 tasks are older and would be deleted now.": what choosing [after] does at once to [due] tasks. */
     fun dueNow(after: DeleteFinishedAfter, due: Int): String = when {
         after == DeleteFinishedAfter.NEVER -> "No task is deleted."
         due == 0 -> "No task is that old yet."
-        due == 1 -> "1 task is older and is deleted now."
-        else -> "$due tasks are older and are deleted now."
+        due == 1 -> "1 task is older and would be deleted now."
+        else -> "$due tasks are older and would be deleted now."
     }
 
     /** The name of the view of every task, with and without a list. */

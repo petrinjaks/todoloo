@@ -1,6 +1,8 @@
 package app.todoloo.ui.cleanup
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,6 +41,7 @@ private const val DELETE_AFTER = "Delete finished tasks after"
  * [onNotNow]. The sheet comes by itself, so for a moment it does not take taps meant for
  * what was there before.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> Unit, onNotNow: () -> Unit) {
     var after by rememberSaveable { mutableStateOf(question.after) }
@@ -53,7 +56,12 @@ fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> U
     DialSheet(
         onDismiss = notNow,
         footer = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            // On two lines when large text leaves no room for both.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(DialDimens.ChipGap),
+            ) {
                 Chip("Not now", selected = false, onClick = notNow, surface = ChipSurface.Panel)
                 Chip(
                     label = if (due == 0) "Save" else "Delete ${Words.count(due, "task")}",
@@ -67,7 +75,7 @@ fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> U
         SheetTitle("Delete old finished tasks?")
         Explanation("Finished tasks are deleted for good some time after they were finished, when the app starts. $WITH_THEM")
         SheetLabel(DELETE_AFTER)
-        AfterChips(after, onChoose = { after = it })
+        AfterChips(after, onChoose = { if (ready) after = it })
         DialText(
             text = Words.dueNow(after, due),
             style = DialType.Caption,

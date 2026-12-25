@@ -45,6 +45,7 @@ abstract class CleanUpContract : RepositoryContract() {
                 DeleteFinishedAfter.YEAR_1 to 2,
                 DeleteFinishedAfter.NEVER to 0,
             ),
+            at = clock.now,
         )
         assertEquals(question, cleanUp.question())
         assertEquals("it is asked until it is answered", question, cleanUp.question())
@@ -56,6 +57,19 @@ abstract class CleanUpContract : RepositoryContract() {
         assertEquals(2, cleanUp.run())
         assertEquals(setOf("29", "31", "89", "91", "92", "364"), titles())
         assertNull(cleanUp.question())
+    }
+
+    @Test
+    fun `an answer deletes what the question counted, and not what became due while it was open`() = runTest {
+        for (days in listOf(88L, 89L, 100L, 101L)) store(days, "$days", daysAgo(days))
+        val question = cleanUp.question()!!
+        assertEquals(2, question.due[DeleteFinishedAfter.DAYS_90])
+        clock.advanceSeconds(3L * 24 * 60 * 60)
+        assertEquals("nothing is chosen yet", 0, cleanUp.run(question.at))
+        settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_90)
+        assertEquals(2, cleanUp.run(question.at))
+        assertEquals(setOf("88", "89"), titles())
+        assertEquals("the others go at the next start", 2, cleanUp.run())
     }
 
     @Test
