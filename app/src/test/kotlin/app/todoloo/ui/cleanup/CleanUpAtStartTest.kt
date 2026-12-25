@@ -317,6 +317,7 @@ class CleanUpAtStartTest {
         assertEquals("only Save changes it", DeleteFinishedAfter.YEAR_1, container.store.state.value.deleteFinishedAfter)
         tap("Delete finished tasks after")
         tap("30 days")
+        waitUntilReady()
         tap("Save")
         idle(5_000)
         assertEquals(DeleteFinishedAfter.DAYS_30, container.store.state.value.deleteFinishedAfter)
@@ -326,6 +327,24 @@ class CleanUpAtStartTest {
         startApp()
         idle(3_000)
         assertEquals(emptySet<Long>(), old())
+    }
+
+    @Test
+    fun `a double tap on the row in Settings chooses nothing`() {
+        startApp()
+        idle(400)
+        waitUntilReady()
+        tap("Not now")
+        tap("Lists")
+        tap("Settings")
+        tap("Delete finished tasks after")
+        tap("Save")
+        assertNotNull("the sheet is still open", node("Save"))
+        assertFalse(container.store.state.value.deleteFinishedAfterChosen)
+        waitUntilReady()
+        tap("Save")
+        assertNull(node("Save"))
+        assertTrue(container.store.state.value.deleteFinishedAfterChosen)
     }
 
     private fun back() {

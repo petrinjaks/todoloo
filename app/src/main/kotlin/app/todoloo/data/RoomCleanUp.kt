@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import app.todoloo.domain.CleanUp
 import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 
@@ -21,7 +23,8 @@ class RoomCleanUp(private val db: TodolooDatabase, private val clock: Clock) : C
     private fun cutOff(after: DeleteFinishedAfter, at: Instant): Long? =
         after.cutOff(at.atZone(clock.zone))?.toInstant()?.toEpochMilli()
 
-    override suspend fun question(): CleanUpQuestion? = question(clock.instant())
+    /** Off the main thread: it names every task that is due, and there can be thousands. */
+    override suspend fun question(): CleanUpQuestion? = withContext(Dispatchers.Default) { question(clock.instant()) }
 
     private suspend fun question(at: Instant): CleanUpQuestion? {
         val settings = settings()

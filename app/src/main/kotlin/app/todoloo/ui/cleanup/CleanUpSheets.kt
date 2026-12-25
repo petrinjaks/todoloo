@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,11 +46,7 @@ private const val DELETE_AFTER = "Delete finished tasks after"
 @Composable
 fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> Unit, onNotNow: () -> Unit) {
     var after by rememberSaveable { mutableStateOf(question.after) }
-    var ready by remember(question) { mutableStateOf(false) }
-    LaunchedEffect(question) {
-        delay(READY_AFTER_MILLIS)
-        ready = true
-    }
+    val ready by rememberReady(question)
     val due = question.due.getValue(after).size
     val notNow = { if (ready) onNotNow() }
 
@@ -87,16 +84,20 @@ fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> U
     }
 }
 
-/** The choice in Settings, where it is [current] now. As it deletes tasks later without asking, only "Save" is the choice. */
+/**
+ * The choice in Settings, where it is [current] now. As it deletes tasks later without asking,
+ * only "Save" is the choice, and not in the first moment: a double tap on the row can end on it.
+ */
 @Composable
 fun DeleteAfterSheet(current: DeleteFinishedAfter, onChoose: (DeleteFinishedAfter) -> Unit, onDismiss: () -> Unit) {
     var after by rememberSaveable { mutableStateOf(current) }
+    val ready by rememberReady(Unit)
     DialSheet(
         onDismiss = onDismiss,
         footer = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DialDimens.ChipGap, Alignment.End)) {
                 Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
-                Chip("Save", selected = true, onClick = { onChoose(after) }, surface = ChipSurface.Panel)
+                Chip("Save", selected = true, onClick = { if (ready) onChoose(after) }, surface = ChipSurface.Panel)
             }
         },
     ) {
@@ -107,6 +108,17 @@ fun DeleteAfterSheet(current: DeleteFinishedAfter, onChoose: (DeleteFinishedAfte
             Modifier.padding(top = DialDimens.Gap),
         )
     }
+}
+
+/** False for a moment after the sheet has come, and again after each new [content]. */
+@Composable
+private fun rememberReady(content: Any): State<Boolean> {
+    val ready = remember(content) { mutableStateOf(false) }
+    LaunchedEffect(content) {
+        delay(READY_AFTER_MILLIS)
+        ready.value = true
+    }
+    return ready
 }
 
 private const val WITH_THEM = "Their subtasks go with them. Tasks without a day are kept."

@@ -2,6 +2,7 @@ package app.todoloo.data
 
 import android.app.Application
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.NewTask
@@ -10,7 +11,11 @@ import app.todoloo.domain.StepPlace
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,6 +122,40 @@ class TodolooDatabaseTest {
             assertEquals(null, data.cleanUp.question())
             assertEquals(0, data.cleanUp.run())
         }
+        data.database.close()
+    }
+
+    @Test
+    fun `an answer that cannot delete is not stored as the choice either`() = runBlocking {
+        val data = DataModule.inMemory(context, clock, RecordingReminderScheduler())
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(100L * 24 * 60 * 60)
+        val question = data.cleanUp.question()!!
+        data.database.openHelper.writableDatabase
+            .execSQL("CREATE TRIGGER refuse BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        assertTrue(runCatching { data.cleanUp.answer(question, DeleteFinishedAfter.DAYS_30) }.isFailure)
+        assertEquals("it is asked again", question, data.cleanUp.question())
+        data.database.close()
+    }
+
+    @Test
+    fun `a clean-up that has to wait for an import goes by what the import leaves`() = runBlocking {
+        val data = DataModule(context, clock, RecordingReminderScheduler())
+        data.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        data.tasks.complete(data.tasks.add(NewTask("Finished", day = today)))
+        clock.advanceSeconds(100L * 24 * 60 * 60)
+        val begun = CompletableDeferred<Unit>()
+        val importing = launch(Dispatchers.Default) {
+            data.database.withTransaction {
+                data.database.settings().deleteEverything()
+                begun.complete(Unit)
+                delay(300)
+            }
+        }
+        begun.await()
+        assertEquals(0, data.cleanUp.run())
+        importing.join()
+        assertEquals(1, data.tasks.observeAll().first().size)
         data.database.close()
     }
 
