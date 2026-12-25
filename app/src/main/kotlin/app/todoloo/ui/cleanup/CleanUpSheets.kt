@@ -39,18 +39,18 @@ private const val DELETE_AFTER = "Delete finished tasks after"
  * The [question] before the first clean-up: how long to keep finished tasks, and with each
  * choice how many are deleted at once. Only [onChoose] deletes; every other way out is
  * [onNotNow]. The sheet comes by itself, so for a moment it does not take taps meant for
- * what was there before.
+ * what was there before. The same goes for a new [question], with other numbers.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CleanUpSheet(question: CleanUpQuestion, onChoose: (DeleteFinishedAfter) -> Unit, onNotNow: () -> Unit) {
     var after by rememberSaveable { mutableStateOf(question.after) }
-    var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var ready by remember(question) { mutableStateOf(false) }
+    LaunchedEffect(question) {
         delay(READY_AFTER_MILLIS)
         ready = true
     }
-    val due = question.due.getValue(after)
+    val due = question.due.getValue(after).size
     val notNow = { if (ready) onNotNow() }
 
     DialSheet(

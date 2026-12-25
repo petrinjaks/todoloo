@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import app.todoloo.domain.FinishedTask
 import app.todoloo.domain.OpenDay
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
@@ -120,6 +121,14 @@ data class TaskEntity(
             completedAt = task.completedAt?.toEpochMilli(),
         )
     }
+}
+
+/** When a finished task was finished. */
+data class FinishedTaskEntity(
+    @ColumnInfo(name = "id") val id: Long,
+    @ColumnInfo(name = "completedAt") val completedAt: Long,
+) {
+    fun toDomain(): FinishedTask = FinishedTask(id, Instant.ofEpochMilli(completedAt))
 }
 
 /** Changes only the position of a task. */

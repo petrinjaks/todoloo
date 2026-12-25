@@ -17,7 +17,8 @@ import kotlinx.coroutines.launch
 /**
  * Runs the [CleanUp] once each time the app is started, which is when this is made. Both steps
  * wait until the first screen is there: first it looks whether the owner is to be asked, before
- * anything on the screen is likely to be touched, and later it deletes what is due.
+ * anything on the screen is likely to be touched, and later it deletes what is due. After a
+ * question only the answer deletes.
  */
 class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -30,8 +31,10 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
         launchCleanUp {
             delay(ASK_AFTER_MILLIS)
             _question.value = container.cleanUp.question()
-            delay(DELETE_AFTER_MILLIS)
-            container.cleanUp.run()
+            if (_question.value == null) {
+                delay(DELETE_AFTER_MILLIS)
+                container.cleanUp.run()
+            }
         }
     }
 
@@ -53,13 +56,11 @@ class CleanUpViewModel(private val container: AppContainer) : ViewModel() {
         _question.value = null
     }
 
-    /** The answer: stores how long finished tasks are kept, and deletes the ones that the question counted for that. */
+    /** The answer. When it no longer fits what is stored, nothing happened and it is asked again with what does. */
     fun choose(after: DeleteFinishedAfter) {
         val asked = _question.value ?: return
-        _question.value = null
         launchCleanUp {
-            container.settings.setDeleteFinishedAfter(after)
-            container.cleanUp.run(asked.at)
+            _question.value = if (container.cleanUp.answer(asked, after)) null else container.cleanUp.question()
         }
     }
 

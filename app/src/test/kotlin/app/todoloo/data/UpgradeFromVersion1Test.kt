@@ -159,9 +159,8 @@ class UpgradeFromVersion1Test {
             assertEquals(contents.tasks.size, data.snapshot().tasks.size)
             val question = data.cleanUp.question()!!
             assertEquals(DeleteFinishedAfter.DAYS_90, question.after)
-            assertEquals(2, question.due[DeleteFinishedAfter.DAYS_90])
-            data.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_90)
-            assertEquals(2, data.cleanUp.run())
+            assertEquals(2, question.due.getValue(DeleteFinishedAfter.DAYS_90).size)
+            assertTrue(data.cleanUp.answer(question, DeleteFinishedAfter.DAYS_90))
             assertEquals(contents.tasks.filter { it.completedAt == null }.map { it.id }, data.snapshot().tasks.map { it.id })
         }
     }

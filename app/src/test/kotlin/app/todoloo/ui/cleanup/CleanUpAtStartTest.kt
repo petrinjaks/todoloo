@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import app.todoloo.AppContainer
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.CleanUp
+import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskDetail
@@ -27,6 +28,7 @@ import app.todoloo.ui.TodolooRoot
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,6 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -57,9 +60,14 @@ class CleanUpAtStartTest {
     private val container = object : AppContainer by memory {
         val store get() = memory.store
         override val cleanUp = object : CleanUp by memory.cleanUp {
-            override suspend fun run(at: Instant?): Int {
+            override suspend fun answer(question: CleanUpQuestion, after: DeleteFinishedAfter): Boolean {
                 failure?.let { throw it }
-                return memory.cleanUp.run(at)
+                return memory.cleanUp.answer(question, after)
+            }
+
+            override suspend fun run(): Int {
+                failure?.let { throw it }
+                return memory.cleanUp.run()
             }
         }
     }
@@ -172,6 +180,45 @@ class CleanUpAtStartTest {
     }
 
     @Test
+    fun `back and a tap beside it are no answer`() {
+        for (leave in listOf({ back() }, { tap("Close") })) {
+            startApp()
+            idle(400)
+            leave()
+            assertNotNull("not in the first moment", node(TITLE))
+            waitUntilReady()
+            leave()
+            idle(5_000)
+            assertNull(node(TITLE))
+            assertFalse("the app is still open", checkNotNull(controller).get().isFinishing)
+            assertFalse(container.store.state.value.deleteFinishedAfterChosen)
+            assertEquals(setOf(40L, 100L, 101L), old())
+        }
+    }
+
+    @Test
+    fun `when one more task has become due by a change, it is asked again with the new number`() {
+        val finished = clock.now.minus(200, ChronoUnit.DAYS)
+        runBlocking {
+            container.tasks.restore(TaskDetail(Task(200, "Old, no day", createdAt = finished, completedAt = finished), emptyList()))
+        }
+        startApp()
+        idle(400)
+        waitUntilReady()
+        runBlocking { container.tasks.update(container.tasks.getTask(200)!!.copy(day = SampleData.REFERENCE_DAY)) }
+        tap("Delete 2 tasks")
+        assertFalse(container.store.state.value.deleteFinishedAfterChosen)
+        assertEquals(setOf(40L, 100L, 101L), old())
+        tap("Delete 3 tasks")
+        assertEquals("a second tap comes too early", setOf(40L, 100L, 101L), old())
+        waitUntilReady()
+        tap("Delete 3 tasks")
+        assertNull(node(TITLE))
+        assertEquals(setOf(40L), old())
+        assertTrue(container.store.state.value.tasks.none { it.id == 200L })
+    }
+
+    @Test
     fun `an answer days later deletes as many as it says`() {
         startApp()
         idle(400)
@@ -185,6 +232,7 @@ class CleanUpAtStartTest {
         }
         clock.advanceSeconds(3L * 24 * 60 * 60)
         tap("Delete 3 tasks")
+        idle(5_000)
         assertEquals(emptySet<Long>(), old())
         assertTrue("this one was not counted", container.store.state.value.tasks.any { it.id == 29L })
     }
@@ -210,6 +258,23 @@ class CleanUpAtStartTest {
         idle(5_000)
         assertNotNull(node("Pick up parcel"))
         assertEquals(setOf(40L, 100L, 101L), old())
+        assertEquals("caught, not thrown on", listOf(failure), ShadowLog.getLogsForTag("Todoloo").mapNotNull { it.throwable })
+    }
+
+    @Test
+    fun `an answer that fails deletes nothing and leaves the question open`() {
+        failure = SQLiteFullException("no room")
+        startApp()
+        idle(400)
+        waitUntilReady()
+        tap("Delete 2 tasks")
+        assertNotNull(node(TITLE))
+        assertEquals(setOf(40L, 100L, 101L), old())
+        assertEquals(listOf(failure), ShadowLog.getLogsForTag("Todoloo").mapNotNull { it.throwable })
+        failure = null
+        tap("Delete 2 tasks")
+        assertNull(node(TITLE))
+        assertEquals(setOf(40L), old())
     }
 
     @Test
@@ -261,6 +326,11 @@ class CleanUpAtStartTest {
         startApp()
         idle(3_000)
         assertEquals(emptySet<Long>(), old())
+    }
+
+    private fun back() {
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        idle(500)
     }
 
     /** For a moment after it comes, the question takes no answer. That is in real time. */

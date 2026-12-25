@@ -7,6 +7,7 @@ import app.todoloo.domain.CleanUp
 import app.todoloo.domain.CleanUpQuestion
 import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.FinishSound
+import app.todoloo.domain.FinishedTask
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ListSummary
 import app.todoloo.domain.ReminderHealth
@@ -113,17 +114,35 @@ class InMemoryCleanUp(private val store: InMemoryStore, private val clock: Clock
         return tasks.filter { task -> task.day != null && task.completedAt?.isAfter(cutOff) == false }
     }
 
-    override suspend fun question(): CleanUpQuestion? {
-        val s = store.state.value
-        val at = clock.instant()
-        if (s.deleteFinishedAfterChosen || s.due(s.deleteFinishedAfter, at).isEmpty()) return null
-        return CleanUpQuestion(s.deleteFinishedAfter, DeleteFinishedAfter.entries.associateWith { s.due(it, at).size }, at)
+    private fun MemoryState.question(at: Instant): CleanUpQuestion? {
+        if (deleteFinishedAfterChosen || due(deleteFinishedAfter, at).isEmpty()) return null
+        return CleanUpQuestion(
+            after = deleteFinishedAfter,
+            due = DeleteFinishedAfter.entries.associateWith { choice ->
+                due(choice, at).map { FinishedTask(it.id, it.completedAt!!) }.toSet()
+            },
+            at = at,
+        )
     }
 
-    override suspend fun run(at: Instant?): Int = store.mutate { s ->
-        val due = if (s.deleteFinishedAfterChosen) s.due(s.deleteFinishedAfter, at ?: clock.instant()).toSet() else emptySet()
-        val ids = due.map { it.id }.toSet()
-        s.copy(tasks = s.tasks - due, steps = s.steps.filter { it.taskId !in ids }) to due.size
+    private fun MemoryState.without(tasks: List<Task>): MemoryState {
+        val ids = tasks.map { it.id }.toSet()
+        return copy(tasks = this.tasks.filter { it.id !in ids }, steps = steps.filter { it.taskId !in ids })
+    }
+
+    override suspend fun question(): CleanUpQuestion? = store.state.value.question(clock.instant())
+
+    override suspend fun answer(question: CleanUpQuestion, after: DeleteFinishedAfter): Boolean = store.mutate { s ->
+        if (s.question(question.at) == question) {
+            s.without(s.due(after, question.at)).copy(deleteFinishedAfter = after, deleteFinishedAfterChosen = true) to true
+        } else {
+            s to false
+        }
+    }
+
+    override suspend fun run(): Int = store.mutate { s ->
+        val due = if (s.deleteFinishedAfterChosen) s.due(s.deleteFinishedAfter, clock.instant()) else emptyList()
+        s.without(due) to due.size
     }
 }
 

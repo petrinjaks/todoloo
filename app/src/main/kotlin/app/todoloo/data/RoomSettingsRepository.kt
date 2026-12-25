@@ -31,13 +31,7 @@ class RoomSettingsRepository(db: TodolooDatabase) : SettingsRepository {
 
     override fun observeDeleteFinishedAfter(): Flow<DeleteFinishedAfter> = observe(::deleteFinishedAfterFrom)
 
-    override suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter) =
-        settings.putAll(
-            listOf(
-                SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, value.code),
-                SettingEntity(SettingKeys.DELETE_FINISHED_AFTER_CHOSEN, "true"),
-            ),
-        )
+    override suspend fun setDeleteFinishedAfter(value: DeleteFinishedAfter) = settings.putAll(chosen(value))
 
     override fun observeFinishSound(): Flow<Boolean> = observe(::finishSoundFrom)
 
@@ -59,6 +53,12 @@ class RoomSettingsRepository(db: TodolooDatabase) : SettingsRepository {
             val code = values[SettingKeys.DELETE_FINISHED_AFTER] ?: return DeleteFinishedAfter.DEFAULT
             return DeleteFinishedAfter.fromCode(code) ?: DeleteFinishedAfter.NEVER
         }
+
+        /** What is stored when [value] was chosen. */
+        fun chosen(value: DeleteFinishedAfter): List<SettingEntity> = listOf(
+            SettingEntity(SettingKeys.DELETE_FINISHED_AFTER, value.code),
+            SettingEntity(SettingKeys.DELETE_FINISHED_AFTER_CHOSEN, "true"),
+        )
 
         fun deleteFinishedAfterChosen(values: Map<String, String>): Boolean =
             values[SettingKeys.DELETE_FINISHED_AFTER_CHOSEN] == "true"

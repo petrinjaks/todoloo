@@ -17,12 +17,23 @@ interface CleanUp {
     suspend fun question(): CleanUpQuestion?
 
     /**
-     * Deletes the tasks that are due, if how long to keep them was chosen. Returns how many there
-     * were. The answer to a question is run [at] the time of the question: that deletes the
-     * tasks it counted and none that became due while it was open.
+     * The answer to [question]: stores [after] as the choice, and deletes the tasks that the
+     * question names for it and no others. When that is no longer what the question would say,
+     * because a task was changed or a backup was imported since, it changes nothing and returns
+     * false, and has to be asked again.
      */
-    suspend fun run(at: Instant? = null): Int
+    suspend fun answer(question: CleanUpQuestion, after: DeleteFinishedAfter): Boolean
+
+    /** Deletes the tasks that are due, if how long to keep them was chosen. Returns how many there were. */
+    suspend fun run(): Int
 }
 
-/** How long finished tasks would be kept now, and how many each choice would delete [at] this time. */
-data class CleanUpQuestion(val after: DeleteFinishedAfter, val due: Map<DeleteFinishedAfter, Int>, val at: Instant)
+/** How long finished tasks would be kept now, and the tasks that each choice would delete [at] this time. */
+data class CleanUpQuestion(
+    val after: DeleteFinishedAfter,
+    val due: Map<DeleteFinishedAfter, Set<FinishedTask>>,
+    val at: Instant,
+)
+
+/** The task [id], finished at [finished]. */
+data class FinishedTask(val id: Long, val finished: Instant)

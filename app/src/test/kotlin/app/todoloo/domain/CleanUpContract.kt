@@ -2,7 +2,10 @@ package app.todoloo.domain
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -36,14 +39,16 @@ abstract class CleanUpContract : RepositoryContract() {
 
     @Test
     fun `the first time it is asked, with what each choice would delete, and asking changes nothing`() = runTest {
-        for ((id, days) in listOf(29L, 31L, 89L, 91L, 92L, 364L, 366L, 800L).withIndex()) store(id + 1L, "$days", daysAgo(days))
+        val ages = listOf(29L, 31L, 89L, 91L, 92L, 364L, 366L, 800L)
+        for (days in ages) store(days, "$days", daysAgo(days))
+        fun olderThan(limit: Long) = ages.filter { it > limit }.map { FinishedTask(it, daysAgo(it)) }.toSet()
         val question = CleanUpQuestion(
             DeleteFinishedAfter.DAYS_90,
             mapOf(
-                DeleteFinishedAfter.DAYS_30 to 7,
-                DeleteFinishedAfter.DAYS_90 to 5,
-                DeleteFinishedAfter.YEAR_1 to 2,
-                DeleteFinishedAfter.NEVER to 0,
+                DeleteFinishedAfter.DAYS_30 to olderThan(30),
+                DeleteFinishedAfter.DAYS_90 to olderThan(90),
+                DeleteFinishedAfter.YEAR_1 to olderThan(365),
+                DeleteFinishedAfter.NEVER to emptySet(),
             ),
             at = clock.now,
         )
@@ -52,24 +57,57 @@ abstract class CleanUpContract : RepositoryContract() {
         assertEquals(8, titles().size)
         assertEquals(DeleteFinishedAfter.DAYS_90, settings.observeDeleteFinishedAfter().now())
 
-        settings.setDeleteFinishedAfter(DeleteFinishedAfter.YEAR_1)
-        assertNull("the choice is the answer", cleanUp.question())
-        assertEquals(2, cleanUp.run())
+        assertTrue(cleanUp.answer(question, DeleteFinishedAfter.YEAR_1))
+        assertEquals(DeleteFinishedAfter.YEAR_1, settings.observeDeleteFinishedAfter().now())
         assertEquals(setOf("29", "31", "89", "91", "92", "364"), titles())
+        assertNull("it is asked once", cleanUp.question())
+        assertFalse("and answered once", cleanUp.answer(question, DeleteFinishedAfter.DAYS_30))
+        assertEquals(0, cleanUp.run())
+        assertEquals(DeleteFinishedAfter.YEAR_1, settings.observeDeleteFinishedAfter().now())
+    }
+
+    @Test
+    fun `with Never as the answer nothing is deleted, then or later`() = runTest {
+        store(1, "Old", daysAgo(5_000))
+        assertTrue(cleanUp.answer(cleanUp.question()!!, DeleteFinishedAfter.NEVER))
         assertNull(cleanUp.question())
+        assertEquals(0, cleanUp.run())
+        assertEquals(setOf("Old"), titles())
     }
 
     @Test
     fun `an answer deletes what the question counted, and not what became due while it was open`() = runTest {
         for (days in listOf(88L, 89L, 100L, 101L)) store(days, "$days", daysAgo(days))
         val question = cleanUp.question()!!
-        assertEquals(2, question.due[DeleteFinishedAfter.DAYS_90])
         clock.advanceSeconds(3L * 24 * 60 * 60)
-        assertEquals("nothing is chosen yet", 0, cleanUp.run(question.at))
-        settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_90)
-        assertEquals(2, cleanUp.run(question.at))
+        assertEquals("nothing is chosen yet", 0, cleanUp.run())
+        assertTrue(cleanUp.answer(question, DeleteFinishedAfter.DAYS_90))
         assertEquals(setOf("88", "89"), titles())
         assertEquals("the others go at the next start", 2, cleanUp.run())
+    }
+
+    @Test
+    fun `an answer does nothing when the tasks are no longer those of the question`() = runTest {
+        store(1, "Old", daysAgo(100), steps = 1)
+        store(2, "Old, without a day", daysAgo(100), day = null)
+        val changes = mapOf<String, suspend () -> Unit>(
+            "one more is due" to { tasks.update(tasks.getTask(2)!!.copy(day = today)) },
+            "one less is due" to { tasks.update(tasks.getTask(2)!!.copy(day = null)) },
+            "it was finished at another time" to { tasks.delete(1).also { store(1, "Old", daysAgo(99)) } },
+            "it was reopened" to { tasks.reopen(1) },
+        )
+        for ((change, make) in changes) {
+            // Always one that is due, so that there is a question.
+            store(3, "Older", daysAgo(200))
+            val question = cleanUp.question()!!
+            make()
+            for (choice in DeleteFinishedAfter.entries) assertFalse("$change, $choice", cleanUp.answer(question, choice))
+            assertEquals(change, setOf("Old", "Old, without a day", "Older"), titles())
+            assertEquals("$change: nothing is chosen", 0, cleanUp.run())
+            assertNotEquals(change, question, cleanUp.question()!!)
+        }
+        assertTrue("the new question can be answered", cleanUp.answer(cleanUp.question()!!, DeleteFinishedAfter.DAYS_90))
+        assertEquals(setOf("Old", "Old, without a day"), titles())
     }
 
     @Test
