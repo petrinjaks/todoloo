@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,7 @@ import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.dialClickable
 import app.todoloo.ui.components.panelRows
 import app.todoloo.ui.components.rememberReduceMotion
+import app.todoloo.ui.components.rememberRowDrag
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -317,21 +319,33 @@ private fun Sections(
     onClearDone: () -> Unit,
 ) {
     // A list can have any number of tasks: each, with its steps, is made as it scrolls into view.
-    SteadyColumn(state) {
-        fun openRows(rows: List<ListRowUi>) = panelRows(rows.size, key = { rows[it].model.key }) { i, modifier, showDivider ->
-            val row = rows[i]
-            TaskRow(
-                model = row.model,
-                onToggle = { onFinish(row.model.id) },
-                onOpen = { onOpenTask(row.model.id) },
-                modifier = modifier,
-                showDivider = showDivider,
-                finishing = row.model.id in finishing,
-                moveLabel = row.moveLabel,
-                onMove = { actions.moveToTomorrow(row.model.id) },
-                onDelete = { actions.delete(row.model.id) },
-                onStepDone = actions::setStepDone,
-            )
+    val listState = rememberLazyListState()
+    val drag = rememberRowDrag(listState, listOf(state.noDay, state.scheduled), actions::reorder, actions::reorderStep)
+
+    SteadyColumn(state, listState, drag) {
+        fun openRows(stored: List<ListRowUi>) {
+            val rows = drag.arranged(stored)
+            panelRows(rows.size, key = { rows[it].key }, drag) { i, modifier, showDivider ->
+                val row = rows[i]
+                val up = i > 0 && row.key.isBeside(rows[i - 1].key)
+                val down = i < rows.lastIndex && row.key.isBeside(rows[i + 1].key)
+                TaskRow(
+                    model = row.model,
+                    onToggle = { onFinish(row.model.id) },
+                    onOpen = { onOpenTask(row.model.id) },
+                    modifier = modifier,
+                    showDivider = showDivider,
+                    finishing = row.model.id in finishing,
+                    moveLabel = row.moveLabel,
+                    onMove = { actions.moveToTomorrow(row.model.id) },
+                    onDelete = { actions.delete(row.model.id) },
+                    onStepDone = actions::setStepDone,
+                    onMoveUp = if (up) ({ drag.moveByOne(row.key, down = false) }) else null,
+                    onMoveDown = if (down) ({ drag.moveByOne(row.key, down = true) }) else null,
+                    stepDrag = drag.stepIn(row),
+                    onReorderStep = actions::reorderStep,
+                )
+            }
         }
 
         if (state.loaded && state.noDay.isEmpty() && state.scheduled.isEmpty()) {
@@ -354,7 +368,7 @@ private fun Sections(
         if (state.done.isNotEmpty()) {
             item("done") { DoneHeader(state.doneLabel, state.doneExpanded, actions::toggleDone) }
             if (state.doneExpanded) {
-                panelRows(state.done.size, key = { state.done[it].model.key }) { i, modifier, showDivider ->
+                panelRows(state.done.size, key = { state.done[it].key }) { i, modifier, showDivider ->
                     val row = state.done[i]
                     TaskRow(
                         model = row.model,

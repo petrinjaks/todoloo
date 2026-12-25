@@ -110,26 +110,205 @@ abstract class TaskRepositoryContract : RepositoryContract() {
         assertEquals(listOf("Yesterday"), openTitles(today.minusDays(1)))
     }
 
+    // The order set by hand
+
     @Test
-    fun `reminders come first by time and the rest follow in the order added`() = runTest {
-        add("Plain early")
-        add("Evening", time = LocalTime.of(19, 0))
-        add("Carried", today.minusDays(3))
-        add("Morning", time = LocalTime.of(7, 0))
-        add("Plain late")
-        add("Old evening", today.minusDays(1), LocalTime.of(18, 0))
-        assertEquals(
-            listOf("Morning", "Old evening", "Evening", "Plain early", "Carried", "Plain late"),
-            openTitles(today),
-        )
+    fun `a new task goes last, whatever its reminder and its day`() = runTest {
+        add("First")
+        add("Second", today.minusDays(4))
+        add("Third", time = LocalTime.of(7, 0))
+        assertEquals(listOf("First", "Second", "Third"), openTitles(today))
+    }
+
+    /** Puts back a task as it was stored before there was an order set by hand. */
+    private suspend fun addOld(id: Long, title: String, day: LocalDate? = today, time: LocalTime? = null) = tasks.restore(
+        TaskDetail(Task(id, title, day = day, reminderTime = time, createdAt = clock.instant().plusSeconds(id)), emptyList()),
+    )
+
+    private suspend fun addOldTasks() {
+        addOld(11, "Plain early")
+        addOld(12, "Evening", time = LocalTime.of(19, 0))
+        addOld(13, "Carried", today.minusDays(3))
+        addOld(14, "Morning", time = LocalTime.of(7, 0))
+        addOld(15, "Plain late")
+        addOld(16, "Old evening", today.minusDays(1), LocalTime.of(18, 0))
+    }
+
+    private val oldOrder = listOf("Morning", "Old evening", "Evening", "Plain early", "Carried", "Plain late")
+
+    @Test
+    fun `tasks from before there was an order keep the one they had, and new ones follow`() = runTest {
+        addOldTasks()
+        assertEquals(oldOrder, openTitles(today))
+        add("New", time = LocalTime.of(6, 0))
+        assertEquals(oldOrder + "New", openTitles(today))
+
+        tasks.reorder(11, toId = 14)
+        assertEquals(listOf("Plain early", "Morning", "Old evening", "Evening", "Carried", "Plain late", "New"), openTitles(today))
+        assertTrue(tasks.observeAll().now().all { it.task.position != null })
     }
 
     @Test
-    fun `without reminder times a day is in the order added`() = runTest {
-        add("First")
-        add("Second", today.minusDays(4))
-        add("Third")
-        assertEquals(listOf("First", "Second", "Third"), openTitles(today))
+    fun `a new reminder does not move a task, also not one from before there was an order`() = runTest {
+        addOldTasks()
+        tasks.update(tasks.getTask(15)!!.copy(reminderTime = LocalTime.of(5, 0)))
+        assertEquals(oldOrder, openTitles(today))
+        tasks.update(tasks.getTask(14)!!.copy(reminderTime = null))
+        assertEquals(oldOrder, openTitles(today))
+    }
+
+    @Test
+    fun `an old task that was deleted comes back to its place, also when others were moved since`() = runTest {
+        addOldTasks()
+        val deleted = tasks.delete(12)!!
+        tasks.reorder(14, toId = 15)
+        tasks.restore(deleted)
+        assertEquals(listOf("Old evening", "Evening", "Plain early", "Carried", "Plain late", "Morning"), openTitles(today))
+    }
+
+    @Test
+    fun `a new task that was deleted comes back last when the old ones got their positions since`() = runTest {
+        addOldTasks()
+        val deleted = tasks.delete(add("New"))!!
+        tasks.reorder(11, toId = 14)
+        tasks.restore(deleted)
+        assertEquals(listOf("Plain early", "Morning", "Old evening", "Evening", "Carried", "Plain late", "New"), openTitles(today))
+    }
+
+    @Test
+    fun `a new task stays last when the one that was last before it comes back`() = runTest {
+        val a = add("A")
+        val b = add("B")
+        val c = add("C")
+        tasks.reorder(b, toId = a)
+        val deleted = tasks.delete(c)!!
+        add("D")
+        tasks.restore(deleted)
+        assertEquals(listOf("B", "A", "C", "D"), openTitles(today))
+    }
+
+    @Test
+    fun `a deleted task comes back to its place, however often others were moved into one gap`() = runTest {
+        val order = (0..5).map { add("$it") }.toMutableList()
+        repeat(40) { round ->
+            val deleted = tasks.delete(order.removeAt(3))!!
+            tasks.reorder(order.last(), toId = order[1])
+            order.add(1, order.removeAt(order.lastIndex))
+            tasks.restore(deleted)
+            order.add(4, deleted.task.id)
+            assertEquals("round $round", order, tasks.observeOpenForDay(today, today).now().map { it.task.id })
+        }
+    }
+
+    @Test
+    fun `a task moves to right after one that was behind it and right before one that was ahead`() = runTest {
+        val ids = listOf("A", "B", "C", "D", "E").associateWith { add(it) }
+        suspend fun move(title: String, to: String) = tasks.reorder(ids.getValue(title), ids.getValue(to))
+        scheduler.synced.clear()
+
+        move("B", to = "D")
+        assertEquals("ACDBE", openTitles(today).joinToString(""))
+        move("E", to = "A")
+        assertEquals("EACDB", openTitles(today).joinToString(""))
+        move("C", to = "D")
+        assertEquals("EADCB", openTitles(today).joinToString(""))
+        move("C", to = "C")
+        tasks.reorder(ids.getValue("C"), toId = 999)
+        tasks.reorder(999, ids.getValue("C"))
+        assertEquals("EADCB", openTitles(today).joinToString(""))
+        assertEquals("no reminder changes with it", emptyList<Task>(), scheduler.synced)
+    }
+
+    @Test
+    fun `the order holds however often tasks are moved between the same two`() = runTest {
+        val ids = (0..5).map { add("$it") }
+        val expected = ids.toMutableList()
+        repeat(100) { round ->
+            // The one that is last goes to right after the first.
+            val moved = expected.last()
+            tasks.reorder(moved, toId = expected[1])
+            expected.add(1, expected.removeAt(expected.lastIndex))
+            assertEquals("round $round", expected, tasks.observeOpenForDay(today, today).now().map { it.task.id })
+        }
+    }
+
+    @Test
+    fun `the order is one for Today, the lists and All, and a move changes only the moved task`() = runTest {
+        val work = lists.create("Work")
+        val a = add("A")
+        add("Work 1", listId = work)
+        val b = add("B")
+        add("Work 2", listId = work)
+        val c = add("C")
+        suspend fun titles(rows: List<TaskRow>) = ListSections.of(rows).scheduled.map { it.task.title }
+
+        tasks.reorder(a, toId = b)
+        val all = listOf("Work 1", "B", "A", "Work 2", "C")
+        assertEquals(all, openTitles(today))
+        assertEquals(all, titles(tasks.observeAll().now()))
+        assertEquals(listOf("B", "A", "C"), titles(tasks.observeList(TaskList.HOME_ID).now()))
+        assertEquals(listOf("Work 1", "Work 2"), titles(tasks.observeList(work).now()))
+
+        tasks.reorder(c, toId = b)
+        assertEquals(listOf("Work 1", "C", "B", "A", "Work 2"), openTitles(today))
+    }
+
+    @Test
+    fun `a list keeps its days in order, and each day has the order set by hand`() = runTest {
+        val later = add("Later", today.plusDays(1))
+        val first = add("First")
+        val second = add("Second")
+        val loose = add("Loose", day = null)
+        val looseToo = add("Loose too", day = null)
+        tasks.reorder(second, toId = first)
+        tasks.reorder(looseToo, toId = loose)
+        val sections = ListSections.of(tasks.observeAll().now())
+        assertEquals(listOf("Loose too", "Loose"), sections.noDay.map { it.task.title })
+        assertEquals(listOf("Second", "First", "Later"), sections.scheduled.map { it.task.title })
+
+        tasks.update(tasks.getTask(later)!!.copy(day = today))
+        assertEquals("with a new day it has the place it had", listOf("Later", "Second", "First"), openTitles(today))
+    }
+
+    @Test
+    fun `a finished task comes back to its place, and the next occurrence takes it`() = runTest {
+        add("A")
+        val b = addRepeating("B", RepeatRule.Daily)
+        val c = add("C")
+        add("A tomorrow", today.plusDays(1))
+        val completion = tasks.complete(b)!!
+        assertEquals(listOf("B", "A tomorrow"), openTitles(today.plusDays(1)))
+        tasks.reorder(completion.nextTaskId!!, toId = c)
+        tasks.undoComplete(completion)
+        assertEquals(listOf("A", "B", "C"), openTitles(today))
+    }
+
+    @Test
+    fun `the next occurrence of a task from before there was an order takes its place too`() = runTest {
+        val added = clock.instant()
+        clock.advanceSeconds(3_600)
+        tasks.restore(TaskDetail(Task(20, "Daily", day = today, repeatRule = RepeatRule.Daily, createdAt = added), emptyList()))
+        tasks.restore(TaskDetail(Task(21, "Tomorrow", day = today.plusDays(1), createdAt = added.plusSeconds(9)), emptyList()))
+        val completion = tasks.complete(20)!!
+        assertEquals(listOf("Daily", "Tomorrow"), openTitles(today.plusDays(1)))
+        tasks.undoComplete(completion)
+        assertEquals(listOf("Daily"), openTitles(today))
+        assertEquals(listOf("Tomorrow"), openTitles(today.plusDays(1)))
+    }
+
+    @Test
+    fun `a task can be moved next to a reopened one and its next occurrence, which have one place`() = runTest {
+        val a = add("A")
+        val b = addRepeating("B", RepeatRule.Daily)
+        add("C")
+        val next = tasks.complete(b)!!.nextTaskId!!
+        tasks.reopen(b)
+        tasks.update(tasks.getTask(next)!!.copy(title = "B again", day = today))
+        assertEquals(listOf("A", "B", "B again", "C"), openTitles(today))
+        tasks.reorder(a, toId = b)
+        assertEquals(listOf("B", "A", "B again", "C"), openTitles(today))
+        tasks.reorder(next, toId = b)
+        assertEquals(listOf("B again", "B", "A", "C"), openTitles(today))
     }
 
     @Test
@@ -232,15 +411,15 @@ abstract class TaskRepositoryContract : RepositoryContract() {
     }
 
     @Test
-    fun `the hand-set position and the repeat limit are stored, the limit only with a daily repeat`() = runTest {
+    fun `the repeat limit is stored only with a daily repeat, and an update leaves the position alone`() = runTest {
         val id = add("Stretch")
-        assertNull(tasks.getTask(id)!!.position)
+        val position = tasks.getTask(id)!!.position!!
         val limit = RepeatLimit(today, days = 7)
-        tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = limit, position = 4))
+        tasks.update(tasks.getTask(id)!!.copy(repeatRule = RepeatRule.Daily, repeatLimit = limit, position = position + 4))
         val next = tasks.getTask(tasks.complete(id)!!.nextTaskId!!)!!
         for (stored in listOf(tasks.getTask(id)!!, next)) {
             assertEquals(limit, stored.repeatLimit)
-            assertEquals(4, stored.position)
+            assertEquals(position, stored.position)
         }
         tasks.update(next.copy(repeatRule = RepeatRule.Weekdays))
         assertNull(tasks.getTask(next.id)!!.repeatLimit)
@@ -567,6 +746,45 @@ abstract class TaskRepositoryContract : RepositoryContract() {
 
         tasks.deleteStep(clothes)
         assertEquals(listOf("Snacks", "Papers", "Torch", "Not a third level", "Not under another task's"), outline(id))
+    }
+
+    @Test
+    fun `a step moves among the ones beside it with those under it, and never to another level`() = runTest {
+        val id = add("Pack")
+        val clothes = tasks.addStep(id, "Clothes")
+        val papers = tasks.addStep(id, "Papers")
+        val torch = tasks.addStep(id, "Torch")
+        val socks = tasks.addStep(id, "Socks", StepPlace(parentId = clothes))
+        val boots = tasks.addStep(id, "Boots", StepPlace(parentId = clothes))
+        val passport = tasks.addStep(id, "Passport", StepPlace(parentId = papers))
+        tasks.setStepDone(boots, done = true)
+
+        tasks.reorderStep(clothes, toId = papers)
+        assertEquals(listOf("Papers", "- Passport", "Clothes", "- Socks", "- Boots", "Torch"), outline(id))
+        tasks.reorderStep(torch, toId = papers)
+        assertEquals(listOf("Torch", "Papers", "- Passport", "Clothes", "- Socks", "- Boots"), outline(id))
+        tasks.reorderStep(boots, toId = socks)
+        val moved = listOf("Torch", "Papers", "- Passport", "Clothes", "- Boots", "- Socks")
+        assertEquals(moved, outline(id))
+        assertEquals(listOf("Boots"), tasks.observeTask(id).now()!!.steps.filter { it.done }.map { it.title })
+
+        val elsewhere = tasks.addStep(add("Shop"), "Bread")
+        tasks.reorderStep(boots, toId = passport)
+        tasks.reorderStep(boots, toId = papers)
+        tasks.reorderStep(torch, toId = boots)
+        tasks.reorderStep(torch, toId = elsewhere)
+        tasks.reorderStep(torch, toId = torch)
+        tasks.reorderStep(torch, toId = 999)
+        tasks.reorderStep(999, toId = torch)
+        assertEquals(moved, outline(id))
+
+        // The next one is still added where it is asked for.
+        tasks.addStep(id, "Gloves", StepPlace(parentId = clothes, beforeId = socks))
+        tasks.addStep(id, "Map", StepPlace(beforeId = papers))
+        assertEquals(
+            listOf("Torch", "Map", "Papers", "- Passport", "Clothes", "- Boots", "- Gloves", "- Socks"),
+            outline(id),
+        )
     }
 
     @Test

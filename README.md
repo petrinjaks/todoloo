@@ -48,6 +48,9 @@ To update, install the newer file over the old one. Your tasks stay.
 - **Delete:** swipe a task left, or tap **Delete task** while editing it. Deleting a
   repeating task that is not finished ends the repeat.
 - **Undo:** shows for a few seconds after finishing, postponing or deleting a task.
+- **Reorder:** hold a task and drag it to another place. A new task goes last. Today, the
+  lists and All share one order, but a list and All keep tasks with a day sorted by day.
+  A subtask is dragged the same way among those beside it, and takes the ones under it along.
 - **Lists:** Today opens on Home. The round keys at the top switch to another list or to
   All, and a small number on a key counts the open tasks it has that day. A task can also
   have no list: it is seen, and counted, in All. **Edit** on a list's own screen changes its

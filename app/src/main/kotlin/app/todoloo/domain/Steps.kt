@@ -24,6 +24,19 @@ fun List<Step>.outline(): List<Step> {
     return under[null].orEmpty().flatMap { step -> listOf(step) + under[step.id].orEmpty() }
 }
 
+/**
+ * The positions that change, by id, when the step [stepId] of this task moves to where [toId]
+ * is; see [TaskRepository.reorderStep]. Where the steps under a step are does not depend on it.
+ */
+fun List<Step>.reordered(stepId: Long, toId: Long): Map<Long, Int> {
+    val from = indexOfFirst { it.id == stepId }
+    val to = indexOfFirst { it.id == toId }
+    if (from < 0 || to < 0 || this[from].parentId != this[to].parentId) return emptyMap()
+    return toMutableList().apply { add(to, removeAt(from)) }
+        .withIndex().filter { (i, step) -> step.position != i }
+        .associate { (i, step) -> step.id to i }
+}
+
 /** The index in this [outline] at which a step added at [place] is listed. */
 fun List<Step>.indexFor(place: StepPlace): Int {
     val (parent, before) = place.within(this)

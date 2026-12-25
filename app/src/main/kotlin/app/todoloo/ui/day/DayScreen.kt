@@ -54,6 +54,7 @@ import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.UndoBar
 import app.todoloo.ui.components.panelRows
 import app.todoloo.ui.components.rememberReduceMotion
+import app.todoloo.ui.components.rememberRowDrag
 import app.todoloo.ui.components.reveal
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddBar
@@ -164,6 +165,8 @@ fun DayScreen(
                     onMoveLater = actions::moveLater,
                     onDelete = actions::delete,
                     onStepDone = actions::setStepDone,
+                    onReorder = actions::reorder,
+                    onReorderStep = actions::reorderStep,
                 )
                 if (undo != null) {
                     UndoBar(
@@ -338,13 +341,19 @@ private fun Tasks(
     onMoveLater: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onStepDone: (stepId: Long, done: Boolean) -> Unit,
+    onReorder: (taskId: Long, toId: Long) -> Unit,
+    onReorderStep: (stepId: Long, toId: Long) -> Unit,
 ) {
     // A day can have any number of tasks: each, with its steps, is made as it scrolls into view.
     // Another day or list opens at its top.
-    SteadyColumn(state, key(state.day, state.shownList) { rememberLazyListState() }) {
+    val listState = key(state.day, state.shownList) { rememberLazyListState() }
+    val drag = rememberRowDrag(listState, listOf(state.open), onReorder, onReorderStep)
+
+    SteadyColumn(state, listState, drag) {
         if (state.open.isNotEmpty()) {
-            panelRows(state.open.size, key = { state.open[it].key }) { i, modifier, showDivider ->
-                val row = state.open[i]
+            val rows = drag.arranged(state.open)
+            panelRows(rows.size, key = { rows[it].key }, drag) { i, modifier, showDivider ->
+                val row = rows[i]
                 TaskRow(
                     model = row,
                     onToggle = { onFinish(row.id) },
@@ -356,6 +365,10 @@ private fun Tasks(
                     onMove = { onMoveLater(row.id) },
                     onDelete = { onDelete(row.id) },
                     onStepDone = onStepDone,
+                    onMoveUp = if (i > 0) ({ drag.moveByOne(row.key, down = false) }) else null,
+                    onMoveDown = if (i < rows.lastIndex) ({ drag.moveByOne(row.key, down = true) }) else null,
+                    stepDrag = drag.stepIn(row),
+                    onReorderStep = onReorderStep,
                 )
             }
         } else if (state.loaded) {

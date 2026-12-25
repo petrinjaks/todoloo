@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -228,7 +229,7 @@ class TaskDetailSheetKeyboardTest {
         val asked = mutableListOf<Float>()
         activity.setContent {
             val state by viewModel.state.collectAsState()
-            Box(ScrollRequests { asked += it }) { if (state.loaded) Subtasks(state, viewModel) }
+            Box(ScrollRequests { asked += it }) { if (state.loaded) Subtasks(state, viewModel, rememberScrollState()) }
         }
         findComposeView()
         focus("Get new photos")

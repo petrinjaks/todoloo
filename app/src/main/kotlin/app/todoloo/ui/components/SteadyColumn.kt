@@ -1,5 +1,7 @@
 package app.todoloo.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -12,6 +14,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 
 /**
  * A lazy column that does not move what is in view when its [items] change:
@@ -21,13 +25,20 @@ import androidx.compose.ui.Modifier
  *   since, the column is back where it was then, so that a row that had left the top is there again.
  *
  * [content] makes the column out of [items]. Every item has a key, and an item that moves to
- * another place gets another key, or the column would follow it there.
+ * another place gets another key, or the column would follow it there. Only with a [drag] can
+ * rows change places among each other.
  */
 @Composable
-fun SteadyColumn(items: Any, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+fun SteadyColumn(
+    items: Any,
+    state: LazyListState = rememberLazyListState(),
+    drag: RowDrag? = null,
+    content: LazyListScope.() -> Unit,
+) {
     val places = remember(state) { Places(items) }
-    LaunchedEffect(places) {
-        snapshotFlow { state.isScrollInProgress }.collect { if (it) places.earlier.clear() }
+    LaunchedEffect(places, drag) {
+        snapshotFlow { state.isScrollInProgress || drag != null && (drag.lifted != null || drag.step.drag != null) }
+            .collect { if (it) places.earlier.clear() }
     }
     DisposableEffect(places, items) {
         // Called after the change and before the column is laid out with it. A scroll that is
@@ -36,7 +47,18 @@ fun SteadyColumn(items: Any, state: LazyListState = rememberLazyListState(), con
         places.items = items
         onDispose {}
     }
-    LazyColumn(Modifier.fillMaxSize(), state, content = content)
+    if (drag == null) {
+        LazyColumn(Modifier.fillMaxSize(), state, content = content)
+    } else {
+        Box(
+            Modifier.fillMaxSize().pointerInput(drag) {
+                detectHoldAndDrag(onHold = { drag.hold(it.y) }, onDrag = { drag.dragTo(it.y) }, onEnd = drag::end)
+            },
+        ) {
+            LazyColumn(Modifier.fillMaxSize().then(drag.laidOut), state, content = content)
+            if (drag.lifted != null) Spacer(Modifier.matchParentSize().clipToBounds().then(drag.over))
+        }
+    }
 }
 
 /** The [items] a column has now, and where it was with those it had [earlier] since it was scrolled. */

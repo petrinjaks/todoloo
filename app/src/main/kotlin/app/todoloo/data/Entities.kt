@@ -122,6 +122,9 @@ data class TaskEntity(
     }
 }
 
+/** Changes only the position of a task. */
+data class TaskPosition(val id: Long, val position: Int)
+
 /** One row of the `steps` table. Deleting a task deletes its steps, and deleting a step deletes the steps under it. */
 @Entity(
     tableName = "steps",

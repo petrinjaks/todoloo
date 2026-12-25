@@ -68,6 +68,9 @@ interface TaskDetailActions {
     fun renameStep(stepId: Long, title: String)
     fun deleteStep(stepId: Long)
 
+    /** A step was dragged to the place of another one; see [app.todoloo.domain.TaskRepository.reorderStep]. */
+    fun reorderStep(stepId: Long, toId: Long)
+
     /** The text of a step that is being typed and is not added yet. Closing the sheet adds it. */
     var newStep: String
 
@@ -315,6 +318,8 @@ class TaskDetailViewModel(
         if (newStepPlace.value.beforeId == stepId) placeAfter(stepId, state.value.steps)?.let(::typeStepAt)
         write { tasks.deleteStep(stepId) }
     }
+
+    override fun reorderStep(stepId: Long, toId: Long) = write { tasks.reorderStep(stepId, toId) }
 
     override fun typeStepAfter(stepId: Long) {
         val place = placeAfter(stepId, state.value.steps) ?: return

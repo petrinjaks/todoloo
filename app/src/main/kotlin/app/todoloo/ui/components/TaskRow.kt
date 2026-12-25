@@ -77,10 +77,9 @@ data class TaskRowModel(
     /** Whether the time gets the yellow reminder dot (its reminder is still ahead). */
     val reminderLive: Boolean = false,
     /** Each step followed by the ones under it. Empty for a finished task. */
-    val steps: List<StepUi> = emptyList(),
-) {
-    /** The key of the row in a [SteadyColumn]: it changes with what decides the row's place there. */
-    val key: String get() = "$id $done $dayLabel $time"
+    override val steps: List<StepUi> = emptyList(),
+) : DragRow {
+    override val key: RowKey get() = RowKey(id, done, dayLabel)
 }
 
 /**
@@ -95,7 +94,11 @@ data class TaskRowModel(
  * [moveLabel] says ("Move to tomorrow", [onMove]): the words show behind the row, and
  * letting go past a third of the width does it. The row does not move to a side that has
  * nothing to do. The steps go along, but a drag that starts on one of them does nothing, so
- * reaching for a step never deletes its task. TalkBack offers the same as custom actions.
+ * reaching for a step never deletes its task. TalkBack offers the same as custom actions, and
+ * with them [onMoveUp] and [onMoveDown] for a row that can be dragged to another place.
+ *
+ * [stepDrag] is the step of this task that is being dragged. With [onReorderStep] TalkBack can
+ * move a step to the place of another one.
  */
 @Composable
 fun TaskRow(
@@ -109,6 +112,10 @@ fun TaskRow(
     onMove: () -> Unit = {},
     onDelete: (() -> Unit)? = null,
     onStepDone: (stepId: Long, done: Boolean) -> Unit = { _, _ -> },
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    stepDrag: StepDrag? = null,
+    onReorderStep: ((stepId: Long, toId: Long) -> Unit)? = null,
 ) {
     val looksDone = model.done || finishing
     val reduce = rememberReduceMotion()
@@ -186,6 +193,7 @@ fun TaskRow(
     val spoken = buildList {
         if (move != null && moveLabel != null) add(CustomAccessibilityAction(moveLabel) { move(); true })
         if (delete != null) add(CustomAccessibilityAction(DELETE_LABEL) { delete(); true })
+        addAll(moveActions(onMoveUp, onMoveDown))
     }
     val actions = if (spoken.isEmpty()) Modifier else Modifier.semantics { customActions = spoken }
 
@@ -230,8 +238,18 @@ fun TaskRow(
                 )
                 TitleAndMeta(model, looksDone, Modifier.weight(1f))
             }
-            model.steps.forEach { step ->
-                key(step.id) { StepRow(step, onToggle = { onStepDone(step.id, !step.done) }, onOpen = onOpen) }
+            val beside = remember(model.steps) { model.steps.beside() }
+            model.steps.forEachIndexed { line, step ->
+                key(step.id) {
+                    StepRow(
+                        step = step,
+                        onToggle = { onStepDone(step.id, !step.done) },
+                        onOpen = onOpen,
+                        modifier = Modifier
+                            .draggedLine(stepDrag, line, outline = 6.dp)
+                            .then(if (onReorderStep == null) Modifier else Modifier.stepMoves(step.id, beside[step.id], onReorderStep)),
+                    )
+                }
             }
         }
     }

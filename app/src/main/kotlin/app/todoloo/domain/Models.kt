@@ -28,9 +28,10 @@ data class Task(
     /** When a daily repeat ends, or null when it goes on for good. */
     val repeatLimit: RepeatLimit? = null,
     /**
-     * The task's place in the order set by hand, lowest first, shared by every screen.
-     * Null until the task has been given one; such tasks sort by [DayRules.dayOrder].
-     * Stored only; nothing sorts by it yet.
+     * The task's place in the order set by hand, lowest first, shared by every screen; see
+     * [HandOrder]. A new task goes last, and only [TaskRepository.reorder] moves it. The next
+     * occurrence of a repeating task takes the place of the finished one. Null in a task from
+     * before there was such an order; see [DayRules.dayOrder].
      */
     val position: Int? = null,
     val createdAt: Instant,

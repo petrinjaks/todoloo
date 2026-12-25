@@ -1,5 +1,6 @@
 package app.todoloo.fake
 
+import app.todoloo.domain.HandOrder
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
 import app.todoloo.domain.Task
@@ -61,6 +62,7 @@ object SampleData {
             Step(103, RENEW_PASSPORT, "Book the appointment", position = 3),
         )
 
-        return MemoryState(lists = lists, tasks = tasks, steps = steps)
+        val positions = HandOrder.spacedOut(tasks)
+        return MemoryState(lists = lists, tasks = tasks.map { it.copy(position = positions[it.id]) }, steps = steps)
     }
 }

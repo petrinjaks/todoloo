@@ -6,6 +6,7 @@ import app.todoloo.domain.ListSections
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRow
 import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.DragRow
 import app.todoloo.ui.components.TaskRowModel
 import app.todoloo.ui.components.toUi
 import java.time.LocalDate
@@ -15,7 +16,7 @@ data class ListRowUi(
     val model: TaskRowModel,
     /** "Move to tomorrow"; null when the task is already on tomorrow or is finished. */
     val moveLabel: String?,
-)
+) : DragRow by model
 
 /**
  * Everything a list screen draws, with every word and rule already applied. Built by
@@ -36,9 +37,9 @@ data class ListUiState(
     val canClearDone: Boolean,
     /** "4 open"; empty when nothing is open. */
     val openCount: String,
-    /** Unfinished tasks without a day, in the order they were added. */
+    /** Unfinished tasks without a day, in the order set by hand. */
     val noDay: List<ListRowUi>,
-    /** Unfinished tasks with a day, earliest day first; each row shows its day. */
+    /** Unfinished tasks with a day, earliest day first, each day in the order set by hand; each row shows its day. */
     val scheduled: List<ListRowUi>,
     /** Finished tasks, most recently finished first. */
     val done: List<ListRowUi>,

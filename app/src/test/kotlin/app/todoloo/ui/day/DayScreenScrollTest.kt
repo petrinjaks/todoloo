@@ -89,21 +89,21 @@ class DayScreenScrollTest {
     }
 
     @Test
-    fun `giving the first task in view a reminder, which sorts it first, leaves the others where they are`() {
+    fun `giving the first task in view a reminder leaves everything where it is`() {
         show()
         scrollDown()
         val first = (1L..40L).first { inView("Task $it") }
-        fun place() = nodes().single { it.layoutInfo.isPlaced && it.shows("Task ${first + 2}") }.positionInRoot.y
-        // The row before it is out of view.
-        while (inView("Step 4 of ${first - 1}")) scrollBy(10f)
-        val before = place()
+        fun places() = (first..first + 1).map { id ->
+            nodes().single { it.layoutInfo.isPlaced && it.shows("Task $id") }.positionInRoot.y
+        }
+        val before = places()
 
         val rows = (1L..40L).map { row(it, today) }
-        val timed = rows.single { it.task.id == first }.let { it.copy(task = it.task.copy(reminderTime = LocalTime.of(14, 55))) }
-        state = DayUiState.build(today, today, listOf(timed) + rows.filter { it.task.id != first }, emptyList(), lists, TaskList.HOME_ID)
+            .map { if (it.task.id == first) it.copy(task = it.task.copy(reminderTime = LocalTime.of(14, 55))) else it }
+        state = DayUiState.build(today, today, rows, emptyList(), lists, TaskList.HOME_ID)
         settle()
-        assertFalse(inView("Task $first"))
-        assertEquals(before, place())
+        assertTrue(inView("14:55"))
+        assertEquals(before, places())
     }
 
     @Test
