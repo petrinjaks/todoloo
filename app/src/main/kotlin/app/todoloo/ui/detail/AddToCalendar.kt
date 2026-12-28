@@ -4,7 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.CalendarContract
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -23,10 +23,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.todoloo.domain.CalendarEvent
-import app.todoloo.ui.components.Chip
-import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DialText
+import app.todoloo.ui.components.KeyGlyph
 import app.todoloo.ui.components.SheetLabel
+import app.todoloo.ui.components.TextKey
+import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 import kotlinx.coroutines.Job
@@ -34,8 +35,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The "Day" label and, at the end of its row for a task that [hasDay], the chip that opens
- * the phone's calendar app with a new event for the task, to be saved there. The calendar
+ * The "Day" label and, at the end of its row for a task that [hasDay], the yellow key that
+ * opens the phone's calendar app with a new event for the task, to be saved there. The calendar
  * app does the saving, so this needs no permission. On a phone without a calendar app a
  * line under the row says so.
  */
@@ -61,19 +62,20 @@ internal fun DayLabel(hasDay: Boolean, event: suspend () -> CalendarEvent?) {
         }
     }
 
-    Row(
+    // With very large text on a small phone the key goes on a line of its own.
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
+        itemVerticalAlignment = Alignment.Bottom,
     ) {
         SheetLabel("Day")
         if (hasDay) {
-            Chip(
+            TextKey(
                 label = "Add to calendar",
-                selected = false,
                 onClick = { focusManager.clearFocus(); open() },
                 modifier = Modifier.padding(bottom = DialDimens.ChipGap),
-                surface = ChipSurface.Panel,
+                fill = DialColors.Signal,
+                glyph = KeyGlyph.Calendar,
             )
         }
     }
