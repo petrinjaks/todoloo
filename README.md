@@ -5,7 +5,7 @@ setting a day or a reminder takes one tap.
 
 <p>
   <img src="docs/screenshots/today.png" alt="Today: the tasks for the day in one panel" width="240">
-  <img src="docs/screenshots/adding.png" alt="Adding a task with day and reminder chips" width="240">
+  <img src="docs/screenshots/adding.png" alt="Adding a task with day, reminder and list chips" width="240">
   <img src="docs/screenshots/detail.png" alt="The task detail sheet" width="240">
 </p>
 
