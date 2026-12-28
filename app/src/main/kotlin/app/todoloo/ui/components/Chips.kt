@@ -33,6 +33,9 @@ enum class ChipSurface {
 /**
  * A pill chip. Selected is ink with panel-coloured text, wherever it sits. [dot] puts
  * the yellow reminder dot before the label (the detail sheet's chosen reminder).
+ * [cross] puts a small cross after the label, for a chosen chip that a tap takes back.
+ * A chosen chip that can still be tapped needs a [tapLabel], which TalkBack reads as what
+ * the tap does: it offers no tap on a radio button that is already chosen.
  */
 @Composable
 fun Chip(
@@ -42,6 +45,8 @@ fun Chip(
     modifier: Modifier = Modifier,
     surface: ChipSurface = ChipSurface.Housing,
     dot: Boolean = false,
+    cross: Boolean = false,
+    tapLabel: String? = null,
 ) {
     val shape = RoundedCornerShape(DialDimens.ChipRadius)
     val fill = when {
@@ -49,20 +54,24 @@ fun Chip(
         surface == ChipSurface.Housing -> DialColors.Panel
         else -> DialColors.Housing
     }
+    val color = if (selected) DialColors.Panel else DialColors.Ink
+    val role = if (tapLabel == null) Role.RadioButton else Role.Button
     Row(
         modifier = modifier
             .clip(shape)
             .background(fill, shape)
-            .dialClickable(role = Role.RadioButton, onClick = onClick)
+            .dialClickable(role = role, onClickLabel = tapLabel, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            // The cross has space of its own around it.
+            .padding(start = 12.dp, end = if (cross) 8.dp else 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) {
             ReminderDot()
             Spacer(Modifier.width(6.dp))
         }
-        DialText(label, DialType.Chip, color = if (selected) DialColors.Panel else DialColors.Ink)
+        DialText(label, DialType.Chip, color = color)
+        if (cross) Glyph(KeyGlyph.Close, color, Modifier.padding(start = 2.dp))
     }
 }
 

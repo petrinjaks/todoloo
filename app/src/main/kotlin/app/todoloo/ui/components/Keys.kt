@@ -163,7 +163,7 @@ fun GlyphKey(
 enum class KeyGlyph { Calendar, Lists, Previous, Next, Plus, Minus, Close }
 
 @Composable
-private fun Glyph(glyph: KeyGlyph, color: Color, modifier: Modifier = Modifier) {
+internal fun Glyph(glyph: KeyGlyph, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(16.dp)) {
         val s = DialDimens.CheckStroke.toPx()
         val w = size.width

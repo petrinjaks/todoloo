@@ -37,6 +37,7 @@ To update, install the newer file over the old one. Your tasks stay.
   colours of the lists mark the days with open tasks, grey for a task without a list.
 - **Add:** type in the bar at the bottom and pick a day, a reminder and a list from the
   chips. A new task goes to the list being shown (Home on All) unless another is picked.
+  On a list's own screen it has no day until one is picked; tapping that day again removes it.
 - **Finish:** tap the circle. A short sound plays with it, unless the phone is silent or on
   vibrate, or the sound is switched off in Settings.
 - **Subtasks:** listed under their task, each with its own circle. In the task, type one

@@ -37,6 +37,16 @@ class DayRulesTest {
     }
 
     @Test
+    fun `quick add offers today, tomorrow and the next Monday`() {
+        fun offered(today: String): List<Int> =
+            LocalDate.parse(today).let { day -> DayRules.quickAddDays(day).map { ChronoUnit.DAYS.between(day, it).toInt() } }
+        assertEquals("Monday: the next one is a week away", listOf(0, 1, 7), offered("2026-12-21"))
+        assertEquals("Tuesday", listOf(0, 1, 6), offered("2026-12-22"))
+        assertEquals("Saturday", listOf(0, 1, 2), offered("2026-12-26"))
+        assertEquals("Sunday: tomorrow is the next Monday", listOf(0, 1), offered("2026-12-27"))
+    }
+
+    @Test
     fun `today shows tasks for today and for earlier days`() {
         assertTrue(DayRules.showsOn(task(1, today), today, today))
         assertTrue(DayRules.showsOn(task(2, today.minusDays(3)), today, today))

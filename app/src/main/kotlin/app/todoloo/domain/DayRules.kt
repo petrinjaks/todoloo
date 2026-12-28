@@ -65,7 +65,14 @@ object DayRules {
     fun moveLaterTarget(shownDay: LocalDate, today: LocalDate): LocalDate = maxOf(shownDay, today).plusDays(1)
 
     /**
-     * The days offered as one tap, earliest first: today, tomorrow, in 2 days, in 3 days,
+     * The days offered as one tap while adding a task, few enough for one line on a phone:
+     * today, tomorrow and the next Monday after today. On a Sunday the last two are one.
+     */
+    fun quickAddDays(today: LocalDate): List<LocalDate> =
+        listOf(today, today.plusDays(1), today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))).distinct()
+
+    /**
+     * The days offered as one tap in a task, earliest first: today, tomorrow, in 2 days, in 3 days,
      * the next Saturday and the next Monday, both after today. Days that coincide are one.
      */
     fun quickDays(today: LocalDate): List<LocalDate> =
