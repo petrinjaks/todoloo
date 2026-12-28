@@ -24,7 +24,7 @@ Android 8.0 or later.
 Todoloo is not in an app store; you install it from a file.
 
 1. On the phone, open the [latest release](../../releases/latest) and download
-   `todoloo-0.1.0.apk`.
+   `todoloo-0.2.0.apk`.
 2. Open the file. If Android asks whether your browser may install apps, allow it.
 3. Tap **Install**. If Play Protect warns about an unknown developer, install anyway.
 
