@@ -101,7 +101,7 @@ class DayScreenKeyboardTest {
     @Config(qualifiers = "w360dp-h640dp-mdpi")
     fun `on a short phone the keys make room for the chips`() {
         assertNull(key("Home"))
-        for (label in listOf("Today", "Sat 26", "Pick a day", "No reminder", "Pick a time", "Home")) assertInReach(label)
+        for (label in listOf("Today", "Mon 21", "Pick a day", "No reminder", "Pick a time", "Home")) assertInReach(label)
     }
 
     @Test

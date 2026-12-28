@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.components.AddKey
 import app.todoloo.ui.components.Chip
-import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DialText
 import app.todoloo.ui.components.InputPill
@@ -87,11 +86,17 @@ fun QuickAddBar(
         }
         if (expanded) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                ChipRow(Modifier.padding(top = 8.dp)) {
-                    state.dayChips.forEach { chip ->
-                        Chip(chip.label, chip.selected, onClick = { onDayOption(chip.option) }, surface = ChipSurface.Housing)
-                    }
-                }
+                OneLineChips(
+                    state.dayChips, onDayOption, Modifier.padding(top = 8.dp),
+                    tapLabel = { option ->
+                        when (option) {
+                            DayOption.NoDay -> "Remove the day"
+                            DayOption.Pick -> "Pick another day"
+                            is DayOption.On -> null
+                        }
+                    },
+                    cross = { it == DayOption.NoDay },
+                )
                 if (state.timeChips.isNotEmpty()) {
                     OneLineChips(state.timeChips, onTimeOption, Modifier.padding(top = 8.dp))
                 }
@@ -112,9 +117,10 @@ fun QuickAddBar(
 }
 
 /**
- * The reminder or the list chips: one line that scrolls sideways, so the bar is as tall with
- * many lists as with two, and there is room for all rows on a short phone. The chosen one is
- * kept in view.
+ * The day, the reminder or the list chips: one line that scrolls sideways, so the bar is as
+ * tall with many lists as with two, and there is room for all rows on a short phone. The
+ * chosen one is kept in view. [tapLabel] says what a tap on the chosen one still does, and
+ * [cross] whether it takes the choice back, see [Chip].
  */
 @Composable
 private fun <T> OneLineChips(
@@ -122,6 +128,8 @@ private fun <T> OneLineChips(
     onOption: (T) -> Unit,
     modifier: Modifier = Modifier,
     key: ((QuickAddChip<T>) -> Any)? = null,
+    tapLabel: (T) -> String? = { null },
+    cross: (T) -> Boolean = { false },
 ) {
     val chosen = chips.indexOfFirst { it.selected }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen < 3) 0 else chosen - 1)
@@ -133,7 +141,14 @@ private fun <T> OneLineChips(
         modifier = modifier.fillMaxWidth(),
     ) {
         items(chips, key = key) { chip ->
-            Chip(chip.label, chip.selected, onClick = { onOption(chip.option) }, surface = ChipSurface.Housing)
+            Chip(
+                chip.label,
+                chip.selected,
+                onClick = { onOption(chip.option) },
+                surface = ChipSurface.Housing,
+                cross = cross(chip.option),
+                tapLabel = if (chip.selected) tapLabel(chip.option) else null,
+            )
         }
     }
 }

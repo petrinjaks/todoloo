@@ -300,9 +300,12 @@ class DayViewModelTest {
     fun `a new task on Today goes to Home on today with no reminder`() = test {
         val vm = viewModel()
         assertNull(vm.quickAddState.value.time)
+        assertEquals(listOf("Today", "Tomorrow", "Mon 21", "Pick a day"), vm.quickAddState.value.dayChips.map { it.label })
         assertTrue(vm.quickAddState.value.dayChips.single { it.label == "Today" }.selected)
         assertTrue(vm.quickAddState.value.timeChips.single { it.label == "No reminder" }.selected)
 
+        vm.tapDay("Today") // A task added here always has a day.
+        assertEquals(saturday, vm.quickAddState.value.day)
         vm.setQuickAddText("Buy milk")
         assertTrue(vm.submitQuickAdd())
 

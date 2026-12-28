@@ -19,7 +19,7 @@ import java.time.LocalTime
 /** What is typed into the quick-add input and what its chips say, before it is added. */
 data class QuickAddDraft(
     val text: String = "",
-    /** The chosen day; null means no day (only offered where [QuickAddController.allowNoDay]). */
+    /** The chosen day; null means no day (only where [QuickAddController.allowNoDay]). */
     val day: LocalDate? = null,
     /** The chosen reminder time; null means no reminder. Always null without a day. */
     val time: LocalTime? = null,
@@ -54,7 +54,7 @@ data class QuickAddUiState(
     val dayChips: List<QuickAddChip<DayOption>>,
     /**
      * Empty on a day screen while no day is chosen, since a reminder needs a day. Where
-     * "No day" is offered (list screens) they always show: choosing a time there also
+     * a task may have no day (list screens) they always show: choosing a time there also
      * sets the day to today.
      */
     val timeChips: List<QuickAddChip<TimeOption>>,
@@ -75,8 +75,9 @@ data class QuickAddUiState(
 
     companion object {
         /**
-         * The chip rows for [draft]. Day: the [DayRules.quickDays] ("Today",
-         * "Tomorrow", "Mon 21"), then "No day" when [allowNoDay], then "Pick a day". Reminder: No
+         * The chip rows for [draft]. Day: the [DayRules.quickAddDays] ("Today",
+         * "Tomorrow", "Mon 21"), then "Pick a day". Where [allowNoDay], the chosen day's chip
+         * chooses no day, so a second tap takes the day back. Reminder: No
          * reminder, the three [presets], then "Pick a time". A day or time chosen with a
          * picker that is not one of the fixed chips is shown on the picker's chip, selected.
          * List: every one of [lists], then "No list".
@@ -90,18 +91,13 @@ data class QuickAddUiState(
             allowNoDay: Boolean,
             reminderPassed: Boolean = false,
         ): QuickAddUiState {
-            val quickDays = DayRules.quickDays(today)
-            val dayChips = buildList<QuickAddChip<DayOption>> {
-                quickDays.forEach { add(QuickAddChip(Words.quickDay(it, today), draft.day == it, DayOption.On(it))) }
-                if (allowNoDay) add(QuickAddChip("No day", draft.day == null, DayOption.NoDay))
+            val quickDays = DayRules.quickAddDays(today)
+            fun dayChip(label: String, selected: Boolean, option: DayOption) =
+                QuickAddChip(label, selected, if (selected && allowNoDay) DayOption.NoDay else option)
+            val dayChips = buildList {
+                quickDays.forEach { add(dayChip(Words.quickDay(it, today), draft.day == it, DayOption.On(it))) }
                 val custom = draft.day?.takeIf { it !in quickDays }
-                add(
-                    QuickAddChip(
-                        label = custom?.let { Formats.relativeDay(it, today) } ?: "Pick a day",
-                        selected = custom != null,
-                        option = DayOption.Pick,
-                    ),
-                )
+                add(dayChip(custom?.let { Formats.relativeDay(it, today) } ?: "Pick a day", custom != null, DayOption.Pick))
             }
             val timeChips = if (draft.day == null && !allowNoDay) {
                 emptyList()
@@ -155,7 +151,7 @@ class QuickAddController(
     private val tasks: TaskRepository,
     defaultList: Long,
     defaultDay: LocalDate?,
-    /** Whether "No day" is offered as a chip. */
+    /** Whether a task may have no day, and the chosen day can be taken back. */
     val allowNoDay: Boolean = defaultDay == null,
     private val today: () -> LocalDate,
     private val clock: Clock,

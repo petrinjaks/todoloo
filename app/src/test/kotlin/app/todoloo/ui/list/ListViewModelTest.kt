@@ -277,7 +277,8 @@ class ListViewModelTest {
         val vm = listVm(SampleData.WORK)
         val chips = vm.quickAddState.value
         assertNull(chips.day)
-        assertTrue(chips.dayChips.single { it.label == "No day" }.selected)
+        assertEquals(listOf("Today", "Tomorrow", "Mon 21", "Pick a day"), chips.dayChips.map { it.label })
+        assertTrue("no day is chosen", chips.dayChips.none { it.selected })
         assertTrue("the reminder chips show even without a day", chips.timeChips.isNotEmpty())
 
         vm.setQuickAddText("Draft the budget")
@@ -391,13 +392,18 @@ class ListViewModelTest {
     }
 
     @Test
-    fun `No day after a day clears the reminder too, and focus loss goes back to no day`() = test {
+    fun `tapping the chosen day again takes it back, and the reminder too, and focus loss goes back to no day`() = test {
         val vm = listVm(SampleData.WORK)
         vm.tapDay("Tomorrow")
         vm.tapTime("19:00")
         assertNotNull(vm.quickAddState.value.time)
-        vm.chooseDayOption(DayOption.NoDay)
+        vm.tapDay("Tomorrow")
+        assertNull(vm.quickAddState.value.day)
         assertNull(vm.quickAddState.value.time)
+        vm.pickQuickAddDay(saturday.plusDays(10))
+        vm.tapDay("29 Dec")
+        assertNull("a picked day too", vm.quickAddState.value.day)
+        assertEquals("Pick a day", vm.quickAddState.value.dayChips.last().label)
         vm.tapDay("Tomorrow")
         vm.resetQuickAdd()
         assertNull(vm.quickAddState.value.day)
