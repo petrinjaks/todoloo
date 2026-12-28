@@ -231,7 +231,7 @@ private fun SettingsPreview(status: ReminderStatus, note: BackupNote? = null, pi
     Dial(container) {
         SettingsScreen(
             state = state,
-            version = "0.1.0",
+            version = "0.2.0",
             actions = NoSettingsActions,
             onBack = {},
             onExport = {},
