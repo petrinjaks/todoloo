@@ -151,6 +151,21 @@ class UpgradeFromVersion1Test {
     }
 
     @Test
+    fun `old finished tasks are not deleted after the upgrade before it was asked, with 90 days as the default`() = runBlocking {
+        val contents = ContentsV1.sample(1L to "Inbox", 2L to "Work", 3L to "Home", 5L to "Admin")
+        clock.advanceSeconds(200L * 24 * 60 * 60)
+        for (data in listOf(upgraded(contents), imported(contents))) {
+            assertEquals(0, data.cleanUp.run())
+            assertEquals(contents.tasks.size, data.snapshot().tasks.size)
+            val question = data.cleanUp.question()!!
+            assertEquals(DeleteFinishedAfter.DAYS_90, question.after)
+            assertEquals(2, question.due.getValue(DeleteFinishedAfter.DAYS_90).size)
+            assertTrue(data.cleanUp.answer(question, DeleteFinishedAfter.DAYS_90))
+            assertEquals(contents.tasks.filter { it.completedAt == null }.map { it.id }, data.snapshot().tasks.map { it.id })
+        }
+    }
+
+    @Test
     fun `the upgraded database keeps working and is not upgraded twice`() = runBlocking {
         val contents = ContentsV1.sample(1L to "Inbox", 2L to "Work", 3L to "Home", 5L to "Admin")
         val data = upgraded(contents)

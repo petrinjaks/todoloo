@@ -9,6 +9,7 @@ import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.Step
+import app.todoloo.domain.Task
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TestClock
 import app.todoloo.fake.RecordingReminderScheduler
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -160,6 +162,68 @@ class JsonBackupServiceTest {
         module.importText(backup)
         module.tasks.reorder(4, toId = 3)
         assertEquals(listOf("Task 1", "Task 2", "Task 4", "Task 3"), module.todayTitles())
+    }
+
+    @Test
+    fun `how long finished tasks are kept goes through a backup, but is chosen anew before anything is deleted`() = runBlocking {
+        for (choice in DeleteFinishedAfter.entries) {
+            val source = newModule()
+            source.settings.setDeleteFinishedAfter(choice)
+            source.tasks.complete(source.tasks.add(NewTask("Long finished", day = today)))
+            val text = source.exportText()
+            assertEquals(
+                "whether it was chosen is not in the file",
+                setOf("format", "schemaVersion", "presetTimes", "deleteFinishedAfter", "finishSound", "lists", "tasks", "steps"),
+                Json.parseToJsonElement(text).jsonObject.keys,
+            )
+
+            // On a phone where it had been chosen before, too.
+            val target = newModule()
+            target.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+            target.importText(text)
+            val start = clock.now
+            clock.advanceSeconds(400L * 24 * 60 * 60)
+            assertEquals(choice, target.settings.observeDeleteFinishedAfter().first())
+            assertEquals("$choice", 0, target.cleanUp.run())
+            assertEquals(1, target.snapshot().tasks.size)
+            assertEquals(if (choice == DeleteFinishedAfter.NEVER) null else choice, target.cleanUp.question()?.after)
+
+            target.settings.setDeleteFinishedAfter(choice)
+            assertEquals(if (choice == DeleteFinishedAfter.NEVER) 0 else 1, target.cleanUp.run())
+            clock.now = start
+        }
+    }
+
+    @Test
+    fun `an answer to a question from before an import does nothing`() = runBlocking {
+        val source = newModule()
+        source.tasks.complete(source.tasks.add(NewTask("In the file", day = today)))
+        val text = source.exportText()
+        val target = newModule()
+        clock.advanceSeconds(1)
+        target.tasks.complete(target.tasks.add(NewTask("Replaced by it", day = today)))
+        clock.advanceSeconds(400L * 24 * 60 * 60)
+        val question = target.cleanUp.question()!!
+
+        target.importText(text)
+        val imported = target.snapshot()
+        assertEquals("both have the same id", question.due.getValue(DeleteFinishedAfter.DAYS_90).map { it.id }, imported.tasks.map { it.id })
+        for (choice in DeleteFinishedAfter.entries) assertFalse("$choice", target.cleanUp.answer(question, choice))
+        assertEquals(0, target.cleanUp.run())
+        assertEquals(imported, target.snapshot())
+        assertTrue(target.cleanUp.answer(target.cleanUp.question()!!, DeleteFinishedAfter.DAYS_90))
+        assertEquals(emptyList<Task>(), target.snapshot().tasks)
+    }
+
+    @Test
+    fun `a file that is refused leaves the choice as it was`() = runBlocking {
+        val module = newModule()
+        module.settings.setDeleteFinishedAfter(DeleteFinishedAfter.DAYS_30)
+        module.tasks.complete(module.tasks.add(NewTask("Finished", day = today)))
+        assertTrue(module.inspectMessage("{}").isNotEmpty())
+        runCatching { module.importText("{}") }
+        clock.advanceSeconds(31L * 24 * 60 * 60)
+        assertEquals(1, module.cleanUp.run())
     }
 
     @Test

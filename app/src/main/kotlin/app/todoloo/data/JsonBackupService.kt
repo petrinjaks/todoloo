@@ -71,6 +71,8 @@ import java.time.format.DateTimeParseException
  *
  * Import checks the whole file before it writes anything, then replaces all lists, tasks,
  * steps and settings in one transaction, then asks the scheduler to rebuild every alarm.
+ * `deleteFinishedAfter` from a file does not count as chosen by the owner, so no finished task
+ * is deleted by it before the owner was asked; see [app.todoloo.domain.CleanUp].
  */
 class JsonBackupService(
     private val db: TodolooDatabase,

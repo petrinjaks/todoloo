@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import app.todoloo.domain.FinishedTask
 import app.todoloo.domain.OpenDay
 import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
@@ -122,6 +123,14 @@ data class TaskEntity(
     }
 }
 
+/** When a finished task was finished. */
+data class FinishedTaskEntity(
+    @ColumnInfo(name = "id") val id: Long,
+    @ColumnInfo(name = "completedAt") val completedAt: Long,
+) {
+    fun toDomain(): FinishedTask = FinishedTask(id, Instant.ofEpochMilli(completedAt))
+}
+
 /** Changes only the position of a task. */
 data class TaskPosition(val id: Long, val position: Int)
 
@@ -182,6 +191,12 @@ object SettingKeys {
 
     /** [app.todoloo.domain.DeleteFinishedAfter.code] text. */
     const val DELETE_FINISHED_AFTER = "delete_finished_after"
+
+    /**
+     * "true" once the owner has chosen [DELETE_FINISHED_AFTER] on this phone. Not part of a backup,
+     * and an import removes it with all other settings; see [app.todoloo.domain.CleanUp].
+     */
+    const val DELETE_FINISHED_AFTER_CHOSEN = "delete_finished_after_chosen"
 
     /** "true" or "false". */
     const val FINISH_SOUND = "finish_sound"

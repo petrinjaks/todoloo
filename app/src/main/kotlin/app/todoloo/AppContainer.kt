@@ -2,6 +2,7 @@ package app.todoloo
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.FinishSound
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
@@ -26,6 +27,7 @@ interface AppContainer {
     val lists: ListRepository
     val settings: SettingsRepository
     val backup: BackupService
+    val cleanUp: CleanUp
     val reminders: ReminderScheduler
     val reminderHealth: ReminderHealth
     val finishSound: FinishSound

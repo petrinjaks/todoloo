@@ -1,5 +1,6 @@
 package app.todoloo.ui.common
 
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.Formats
 import java.time.LocalDate
 
@@ -30,6 +31,22 @@ object Words {
     fun addedTo(list: String?, day: LocalDate?, today: LocalDate): String? {
         val places = listOfNotNull(list, day?.let { dayInSentence(it, today) })
         return if (places.isEmpty()) null else "Added to " + places.joinToString(", ")
+    }
+
+    /** "90 days", "Never": how long finished tasks are kept. */
+    fun keptFor(after: DeleteFinishedAfter): String = when (after) {
+        DeleteFinishedAfter.DAYS_30 -> "30 days"
+        DeleteFinishedAfter.DAYS_90 -> "90 days"
+        DeleteFinishedAfter.YEAR_1 -> "1 year"
+        DeleteFinishedAfter.NEVER -> "Never"
+    }
+
+    /** "12 tasks are older and would be deleted now.": what choosing [after] does at once to [due] tasks. */
+    fun dueNow(after: DeleteFinishedAfter, due: Int): String = when {
+        after == DeleteFinishedAfter.NEVER -> "No task is deleted."
+        due == 0 -> "No task is that old yet."
+        due == 1 -> "1 task is older and would be deleted now."
+        else -> "$due tasks are older and would be deleted now."
     }
 
     /** The name of the view of every task, with and without a list. */
