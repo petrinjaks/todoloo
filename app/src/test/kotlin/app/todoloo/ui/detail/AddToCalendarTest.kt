@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -12,7 +14,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +29,7 @@ import app.todoloo.LocalAppContainer
 import app.todoloo.domain.TaskRepository
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
+import app.todoloo.ui.theme.DialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.onStart
@@ -43,6 +48,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 import java.time.Instant
 
@@ -158,6 +164,21 @@ class AddToCalendarTest {
 
         assertNull(node(ADD))
         assertNotNull(node("Day"))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the button is yellow, unlike the chips under it, and TalkBack calls it a button`() {
+        show(SampleData.RENEW_PASSPORT)
+        val drawn = Bitmap.createBitmap(composeView.width, composeView.height, Bitmap.Config.ARGB_8888)
+        composeView.draw(Canvas(drawn))
+
+        /** The colour at the left end of [label]'s shape, before its sign and words. */
+        fun fill(label: String) = node(label)!!.boundsInRoot.let { Color(drawn.getPixel(it.left.toInt() + 6, it.center.y.toInt())) }
+
+        assertEquals(DialColors.Signal, fill(ADD))
+        assertEquals(DialColors.Housing, fill("Pick a day"))
+        assertEquals(Role.Button, node(ADD)!!.config.getOrNull(SemanticsProperties.Role))
     }
 
     @Test

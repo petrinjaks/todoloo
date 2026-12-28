@@ -20,9 +20,9 @@ object DialColors {
     val Muted = Color(0xFF6F6D65)
 
     /**
-     * The one signature colour. It has exactly four uses: today's day key, the add key,
-     * a reminder dot, and the carried-over tag. It is never decoration, and text on it
-     * is [Ink].
+     * The one signature colour. It has exactly four uses: today's day key, the keys that
+     * add (the add key and "Add to calendar"), a reminder dot, and the carried-over tag.
+     * It is never decoration, and text on it is [Ink].
      */
     val Signal = Color(0xFFF2B600)
 
