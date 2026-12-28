@@ -10,7 +10,7 @@ import java.time.LocalDate
  */
 interface BackupService {
 
-    /** Writes every list, task and step, plus the preset times, to [output]. Does not close it. */
+    /** Writes every list, task and step, plus the settings, to [output]. Does not close it. */
     suspend fun exportTo(output: OutputStream): BackupSummary
 
     /**

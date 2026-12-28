@@ -45,6 +45,7 @@ import app.todoloo.ui.theme.DialType
 @Composable
 fun ListsRoute(
     onBack: () -> Unit,
+    onOpenAll: () -> Unit,
     onOpenList: (Long) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -57,14 +58,15 @@ fun ListsRoute(
         newListName = newListName,
         actions = viewModel,
         onBack = onBack,
+        onOpenAll = onOpenAll,
         onOpenList = onOpenList,
         onOpenSettings = onOpenSettings,
     )
 }
 
 /**
- * The Lists screen: the Inbox and the owner's lists in one panel, each with its count of
- * open tasks; a key to Settings in the header; and "New list" at the bottom, in the same
+ * The Lists screen: "All", then Home and the owner's lists in one panel, each with its
+ * count of open tasks; a key to Settings in the header; and "New list" at the bottom, in the same
  * place and shape as "Add a task" on the day screen.
  */
 @Composable
@@ -73,6 +75,7 @@ fun ListsScreen(
     newListName: String,
     actions: ListsActions,
     onBack: () -> Unit,
+    onOpenAll: () -> Unit,
     onOpenList: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -97,8 +100,11 @@ fun ListsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (state.rows.isNotEmpty()) {
+                if (state.loaded) {
                     DialPanel {
+                        PanelRow(title = "All", onClick = onOpenAll, showDivider = state.rows.isNotEmpty()) {
+                            DialText(state.allOpenCount, DialType.Meta)
+                        }
                         state.rows.forEachIndexed { i, row ->
                             PanelRow(
                                 title = row.name,

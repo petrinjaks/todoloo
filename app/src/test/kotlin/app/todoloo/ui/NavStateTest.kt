@@ -63,6 +63,8 @@ class NavStateTest {
     fun `the place survives being saved and restored`() {
         val nav = NavState().push(Screen.Lists).push(Screen.ListOf(42)).openTask(7)
         assertEquals(nav, NavState.decode(nav.encode()))
+        val all = NavState().push(Screen.Lists).push(Screen.All)
+        assertEquals(all, NavState.decode(all.encode()))
         val settings = NavState().push(Screen.Lists).push(Screen.Settings)
         assertEquals(settings, NavState.decode(settings.encode()))
     }

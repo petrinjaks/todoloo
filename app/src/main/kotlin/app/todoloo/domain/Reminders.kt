@@ -1,12 +1,14 @@
 package app.todoloo.domain
 
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 
 /**
  * Keeps the phone's alarms in step with the tasks. Repositories call this after every
- * write; nothing else needs to.
+ * write. The undo bar uses [ringsAt] and [snooze] to bring back a reminder that the undone
+ * change had dropped. Nothing else needs to call this.
  *
  * A task has a reminder to fire when it is unfinished and has both a day and a reminder
  * time. It fires once, at that time on that day. A task that is carried over to a later
@@ -24,6 +26,15 @@ interface ReminderScheduler {
 
     /** The task was deleted: remove its alarm, its snooze and any notification shown for it. */
     fun cancel(taskId: Long)
+
+    /** When the reminder of the task shows next, at its own time or after a snooze; null when it does not. */
+    fun ringsAt(taskId: Long): Instant?
+
+    /**
+     * Snoozes the reminder of [task]: it shows at [until], or now when that has passed. Does
+     * nothing for a task without a reminder, or with one that is still ahead.
+     */
+    fun snooze(task: Task, until: Instant)
 
     /**
      * Rebuilds every alarm from the stored tasks. Called after the phone restarts, after

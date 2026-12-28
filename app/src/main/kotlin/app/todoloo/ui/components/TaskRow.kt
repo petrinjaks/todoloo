@@ -2,8 +2,11 @@ package app.todoloo.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,40 +18,54 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * What a task row shows, already worked out by the screen's view model from the
  * domain rules. Null items are left out. The order on screen is fixed: carried-over tag,
- * repeat word, step count, list name, day, reminder time.
+ * repeat word, list name, day, reminder time; then the steps, one to a line.
  */
+@Immutable
 data class TaskRowModel(
     val id: Long,
     val title: String,
@@ -57,9 +74,7 @@ data class TaskRowModel(
     val carriedTag: String? = null,
     /** "weekly" */
     val repeatLabel: String? = null,
-    /** "2 of 4" */
-    val stepsLabel: String? = null,
-    /** The list name; null for the Inbox. */
+    /** The list name; null when the task is in no list, or where the screen already names it. */
     val listName: String? = null,
     /** "Mon 21": the task's day, on a list screen's Scheduled section. Null on day screens. */
     val dayLabel: String? = null,
@@ -67,18 +82,29 @@ data class TaskRowModel(
     val time: String? = null,
     /** Whether the time gets the yellow reminder dot (its reminder is still ahead). */
     val reminderLive: Boolean = false,
-)
+    /** Each step followed by the ones under it. Empty for a finished task. */
+    override val steps: List<StepUi> = emptyList(),
+) : DragRow {
+    override val key: RowKey get() = RowKey(id, done, dayLabel)
+}
 
 /**
- * A 44 dp task row inside a [DialPanel]. The whole row opens the task ([onOpen]); the
- * check circle on the left finishes or reopens it ([onToggle]).
+ * A task inside a panel: a 44 dp row, and a [StepRow] under it for each step. The whole row
+ * opens the task ([onOpen]); the check circle on the left finishes or reopens it
+ * ([onToggle]), and the one of a step ticks that step ([onStepDone], with its id).
  *
- * When [finishing] is true the row already draws the finished look (filled circle,
+ * When [finishing] is true the row changes to the finished look (filled circle,
  * struck-through title) while it waits to move to Done.
  *
- * With [onSwipe] set, dragging the row to the left reveals [swipeLabel] ("Move to
- * tomorrow") behind it; letting go past a third of the width calls [onSwipe]. The same
- * action is offered to TalkBack as a custom action.
+ * Dragging the row to the left deletes it ([onDelete]), and to the right does what
+ * [moveLabel] says ("Move to tomorrow", [onMove]): the words show behind the row, and
+ * letting go past a third of the width does it. The row does not move to a side that has
+ * nothing to do. The steps go along, but a drag that starts on one of them does nothing, so
+ * reaching for a step never deletes its task. TalkBack offers the same as custom actions, and
+ * with them [onMoveUp] and [onMoveDown] for a row that can be dragged to another place.
+ *
+ * [stepDrag] is the step of this task that is being dragged. With [onReorderStep] TalkBack can
+ * move a step to the place of another one.
  */
 @Composable
 fun TaskRow(
@@ -88,100 +114,154 @@ fun TaskRow(
     modifier: Modifier = Modifier,
     showDivider: Boolean = true,
     finishing: Boolean = false,
-    swipeLabel: String? = null,
-    onSwipe: (() -> Unit)? = null,
+    moveLabel: String? = null,
+    onMove: () -> Unit = {},
+    onDelete: (() -> Unit)? = null,
+    onStepDone: (stepId: Long, done: Boolean) -> Unit = { _, _ -> },
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    stepDrag: StepDrag? = null,
+    onReorderStep: ((stepId: Long, toId: Long) -> Unit)? = null,
 ) {
     val looksDone = model.done || finishing
     val reduce = rememberReduceMotion()
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableIntStateOf(0) }
-    var committed by remember { mutableStateOf(false) }
-    val threshold = width / 3f
+    // Which way the row is off its place, and whether it is far enough. Derived, so that a
+    // drag recomposes the row only when one of the two changes, not with every pixel.
+    val side by remember { derivedStateOf { sign(offset.value) } }
+    val past by remember { derivedStateOf { abs(offset.value) > width / 3f } }
 
-    // If the row is still here a while after it was swiped away (the move failed or
-    // was not possible), bring it back.
-    LaunchedEffect(committed) {
-        if (committed) {
-            delay(1_000)
-            offset.snapTo(0f)
-            committed = false
-        }
+    // What the row showed when it was swiped away. The row is gone after that: a task that moved
+    // to another day has a new one there. It only comes back when it shows a change, or after a
+    // while if nothing changed because it could not be done.
+    var swipedAway by remember { mutableStateOf<TaskRowModel?>(null) }
+    LaunchedEffect(swipedAway, model) {
+        val before = swipedAway ?: return@LaunchedEffect
+        if (model == before) delay(1_000)
+        offset.snapTo(0f)
+        swipedAway = null
     }
 
-    val swipe = if (onSwipe != null && !looksDone) {
-        Modifier.pointerInput(onSwipe) {
+    // A row that was just ticked stays in its place until it has moved to Done.
+    val move = onMove.takeIf { moveLabel != null && !looksDone }
+    val delete = onDelete.takeIf { !finishing }
+    val latestModel by rememberUpdatedState(model)
+    val latestMove by rememberUpdatedState(move)
+    val latestDelete by rememberUpdatedState(delete)
+
+    // Whether the finger came down on a step. A drag is only known as one some way from there.
+    var downOnStep by remember { mutableStateOf(false) }
+    val swipe = if (moveLabel != null || onDelete != null) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                downOnStep = down.position.y >= DialDimens.RowHeight.toPx()
+            }
+        }.pointerInput(Unit) {
+            // Where the finger has taken the row, also past where the row can go: on its way back
+            // the finger first undoes that part. Null in a drag that does nothing: of a row that is
+            // swiped away, or from a step.
+            var dragged: Float? = null
+            // Each step is in a coroutine, so that they come one after the other.
             detectHorizontalDragGestures(
+                onDragStart = { scope.launch { dragged = if (swipedAway == null && !downOnStep) offset.value else null } },
                 onDragEnd = {
                     scope.launch {
-                        if (-offset.value > threshold) {
-                            if (!reduce) offset.animateTo(-width.toFloat(), dialTween(false))
-                            committed = true
-                            onSwipe()
+                        if (dragged == null) return@launch
+                        val action = if (offset.value < 0f) latestDelete else latestMove
+                        if (past && action != null) {
+                            if (!reduce) offset.animateTo(sign(offset.value) * width, dialTween(false))
+                            swipedAway = latestModel
+                            action()
                         } else {
                             offset.animateTo(0f, dialTween(reduce))
                         }
                     }
                 },
-                onDragCancel = { scope.launch { offset.animateTo(0f, dialTween(reduce)) } },
+                onDragCancel = { scope.launch { if (dragged != null) offset.animateTo(0f, dialTween(reduce)) } },
             ) { change, dx ->
                 change.consume()
-                scope.launch { offset.snapTo((offset.value + dx).coerceIn(-width.toFloat(), 0f)) }
+                scope.launch {
+                    val to = (dragged ?: return@launch) + dx
+                    dragged = to
+                    val left = if (latestDelete != null) -width.toFloat() else 0f
+                    val right = if (latestMove != null) width.toFloat() else 0f
+                    offset.snapTo(to.coerceIn(left, right))
+                }
             }
         }
     } else {
         Modifier
     }
 
-    val actions = if (onSwipe != null && swipeLabel != null && !looksDone) {
-        Modifier.semantics {
-            customActions = listOf(CustomAccessibilityAction(swipeLabel) { onSwipe(); true })
-        }
-    } else {
-        Modifier
+    val spoken = buildList {
+        if (move != null && moveLabel != null) add(CustomAccessibilityAction(moveLabel) { move(); true })
+        if (delete != null) add(CustomAccessibilityAction(DELETE_LABEL) { delete(); true })
+        addAll(moveActions(onMoveUp, onMoveDown))
     }
+    val actions = if (spoken.isEmpty()) Modifier else Modifier.semantics { customActions = spoken }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(DialDimens.RowHeight)
             .onSizeChanged { width = it.width }
             .then(swipe),
     ) {
-        if (offset.value != 0f && swipeLabel != null) {
-            val past = -offset.value > threshold
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(if (past) DialColors.Ink else DialColors.Hair)
-                    .padding(horizontal = DialDimens.PanelPadding),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                DialText(swipeLabel, DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
+        if (side != 0f) {
+            Box(Modifier.matchParentSize().background(if (past) DialColors.Ink else DialColors.Hair)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(DialDimens.RowHeight).padding(horizontal = DialDimens.PanelPadding),
+                    contentAlignment = if (side < 0f) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    DialText(if (side < 0f) DELETE_LABEL else moveLabel.orEmpty(), DialType.Key, color = if (past) DialColors.Panel else DialColors.Ink)
+                }
             }
         }
-        Row(
-            modifier = Modifier
+        Column(
+            Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .height(DialDimens.RowHeight)
                 .background(DialColors.Panel)
                 .then(if (showDivider) Modifier.divider() else Modifier)
-                .dialClickable(onClick = onOpen)
-                .then(actions)
-                .padding(end = DialDimens.PanelPadding),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(bottom = if (model.steps.isEmpty()) 0.dp else 6.dp),
         ) {
-            CheckTarget(
-                checked = looksDone,
-                label = model.title,
-                onToggle = onToggle,
-                targetSize = DialDimens.RowHeight,
-            )
-            TitleAndMeta(model, looksDone, Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(DialDimens.RowHeight)
+                    .dialClickable(onClick = onOpen)
+                    .then(actions)
+                    .padding(end = DialDimens.PanelPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CheckTarget(
+                    checked = looksDone,
+                    label = model.title,
+                    onToggle = onToggle,
+                    targetSize = DialDimens.RowHeight,
+                )
+                TitleAndMeta(model, looksDone, finishing, Modifier.weight(1f))
+            }
+            val beside = remember(model.steps) { model.steps.beside() }
+            model.steps.forEachIndexed { line, step ->
+                key(step.id) {
+                    StepRow(
+                        step = step,
+                        onToggle = { onStepDone(step.id, !step.done) },
+                        onOpen = onOpen,
+                        modifier = Modifier
+                            .draggedLine(stepDrag, line, outline = 6.dp)
+                            .then(if (onReorderStep == null) Modifier else Modifier.stepMoves(step.id, beside[step.id], onReorderStep)),
+                    )
+                }
+            }
         }
     }
 }
+
+private const val DELETE_LABEL = "Delete"
 
 /** One item after the title, and whether it gives way when the row is too narrow. */
 private class MetaItem(val content: @Composable () -> Unit, val dropOrder: Int?)
@@ -189,17 +269,16 @@ private class MetaItem(val content: @Composable () -> Unit, val dropOrder: Int?)
 /**
  * The title and the items after it. When everything fits it is the familiar layout: the
  * title takes the room that is left and the items sit at the end. When it does not fit,
- * the title is the last thing to be cut: items give way first, each whole, least
- * important first: the list name, then the step count, then the repeat word. The
- * carried-over tag, the day and the time always stay. Only then is the title shortened.
+ * the title is the last thing to be cut: items give way first, each whole: the list name,
+ * then the repeat word. The carried-over tag, the day and the time always stay. Only then
+ * is the title shortened.
  */
 @Composable
-private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modifier = Modifier) {
+private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, finishing: Boolean, modifier: Modifier = Modifier) {
     val metaColor = if (looksDone) DialColors.Done else DialColors.Muted
     val items = buildList {
         if (!looksDone) model.carriedTag?.let { add(MetaItem({ CarriedTag(it) }, dropOrder = null)) }
-        model.repeatLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 2)) }
-        if (!looksDone) model.stepsLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 1)) }
+        model.repeatLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 1)) }
         model.listName?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = 0)) }
         model.dayLabel?.let { add(MetaItem({ DialText(it, DialType.Meta, color = metaColor) }, dropOrder = null)) }
         model.time?.let { add(MetaItem({ ReminderTime(it, live = model.reminderLive && !looksDone, done = looksDone) }, dropOrder = null)) }
@@ -207,12 +286,16 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modi
     Layout(
         modifier = modifier,
         content = {
-            DialText(
-                text = model.title,
-                style = if (looksDone) DialType.Input else DialType.Row,
-                color = if (looksDone) DialColors.Done else DialColors.Ink,
-                decoration = if (looksDone) TextDecoration.LineThrough else null,
-            )
+            if (finishing) {
+                FinishingTitle(model.title)
+            } else {
+                DialText(
+                    text = model.title,
+                    style = if (looksDone) DialType.Input else DialType.Row,
+                    color = if (looksDone) DialColors.Done else DialColors.Ink,
+                    decoration = if (looksDone) TextDecoration.LineThrough else null,
+                )
+            }
             items.forEach { it.content() }
         },
     ) { measurables, constraints ->
@@ -247,6 +330,36 @@ private fun TitleAndMeta(model: TaskRowModel, looksDone: Boolean, modifier: Modi
         }
     }
 }
+
+/** The title of a task that was just ticked off: a line runs through it, starting at the check circle, and it fades on the way. */
+@Composable
+private fun FinishingTitle(title: String) {
+    val reduce = rememberReduceMotion()
+    val struck = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(struck) { struck.animateTo(1f, tickSpec(reduce)) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    DialText(
+        text = title,
+        style = DialType.Row,
+        onTextLayout = { layout = it },
+        modifier = Modifier.drawWithContent {
+            val text = layout ?: return@drawWithContent
+            val left = text.getLineLeft(0)
+            val right = text.getLineRight(0)
+            val struckWidth = (right - left) * part(struck.value, 0f, 0.9f)
+            if (layoutDirection == LayoutDirection.Ltr) {
+                clipRect(left = left + struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(right = left + struckWidth) { drawStruck(text) }
+            } else {
+                clipRect(right = right - struckWidth) { this@drawWithContent.drawContent() }
+                clipRect(left = right - struckWidth) { drawStruck(text) }
+            }
+        },
+    )
+}
+
+private fun DrawScope.drawStruck(text: TextLayoutResult) =
+    drawText(text, DialColors.Done, textDecoration = TextDecoration.LineThrough)
 
 /** The hairline under a row, inset to the panel padding. */
 internal fun Modifier.divider(): Modifier = drawBehind {

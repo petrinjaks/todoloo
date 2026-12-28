@@ -40,7 +40,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.BackupService
 import app.todoloo.reminders.ReminderSettingsIntents
+import app.todoloo.ui.cleanup.DeleteAfterSheet
 import app.todoloo.ui.common.ConfirmSheet
+import app.todoloo.ui.common.Words
 import app.todoloo.ui.components.Chip
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DialPanel
@@ -50,6 +52,7 @@ import app.todoloo.ui.components.DialTimePicker
 import app.todoloo.ui.components.PanelRow
 import app.todoloo.ui.components.ScreenHeader
 import app.todoloo.ui.components.SectionLabel
+import app.todoloo.ui.components.SwitchRow
 import app.todoloo.ui.theme.DialColors
 import app.todoloo.ui.theme.DialDimens
 import app.todoloo.ui.theme.DialType
@@ -128,8 +131,8 @@ fun SettingsRoute(onBack: () -> Unit, onRemindersRestored: () -> Unit) {
 }
 
 /**
- * Settings: the three preset reminder times, the reminder status, the backup, and the
- * version. [initialPresetPicker] lets a preview show the time picker open.
+ * Settings: the three preset reminder times, the reminder status, how long finished tasks are
+ * kept, the finish sound, the backup, and the version. [initialPresetPicker] lets a preview show the time picker open.
  */
 @Composable
 fun SettingsScreen(
@@ -144,6 +147,7 @@ fun SettingsScreen(
     initialPresetPicker: Int? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf(initialPresetPicker) }
+    var choosingAfter by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize().background(DialColors.Housing)) {
         Column(
@@ -189,6 +193,14 @@ fun SettingsScreen(
                     }
                 }
 
+                SectionLabel("Finished tasks")
+                DialPanel {
+                    PanelRow("Delete finished tasks after", onClick = { choosingAfter = true }, titleLines = 2) {
+                        state.deleteFinishedAfter?.let { DialText(Words.keptFor(it), DialType.Meta) }
+                    }
+                    SwitchRow("Finish sound", state.finishSound, actions::setFinishSound, showDivider = false)
+                }
+
                 SectionLabel("Backup")
                 DialPanel {
                     PanelRow("Export backup", onClick = onExport) {
@@ -220,6 +232,17 @@ fun SettingsScreen(
             }
         }
 
+        val after = state.deleteFinishedAfter
+        if (choosingAfter && after != null) {
+            DeleteAfterSheet(
+                current = after,
+                onChoose = {
+                    actions.setDeleteFinishedAfter(it)
+                    choosingAfter = false
+                },
+                onDismiss = { choosingAfter = false },
+            )
+        }
         editing?.let { index ->
             val preset = state.presets.getOrNull(index)
             if (preset != null) {

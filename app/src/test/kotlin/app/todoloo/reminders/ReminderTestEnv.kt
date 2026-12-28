@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.todoloo.AppContainer
 import app.todoloo.TodolooApp
 import app.todoloo.domain.BackupService
+import app.todoloo.domain.CleanUp
 import app.todoloo.domain.ListRepository
 import app.todoloo.domain.ReminderHealth
 import app.todoloo.domain.ReminderScheduler
@@ -18,12 +19,15 @@ import app.todoloo.domain.SettingsRepository
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TodaySource
+import app.todoloo.fake.CountingFinishSound
 import app.todoloo.fake.FixedTodaySource
+import app.todoloo.fake.InMemoryCleanUp
 import app.todoloo.fake.InMemoryListRepository
 import app.todoloo.fake.InMemorySettingsRepository
 import app.todoloo.fake.InMemoryStore
 import app.todoloo.fake.InMemoryTaskRepository
 import app.todoloo.fake.UnavailableBackupService
+import app.todoloo.ui.common.TaskUndo
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 import java.time.Clock
@@ -47,7 +51,7 @@ class SteppableClock(var now: Instant, var zoneId: ZoneId) : Clock() {
 /**
  * The real reminder code over in-memory repositories, installed as the running app's
  * container so the receivers reach it through `context.appContainer`. Starts on
- * [TODAY] at 08:00 in [ZONE], with an empty store (only the Inbox).
+ * [TODAY] at 08:00 in [ZONE], with an empty store (only Home).
  */
 class ReminderTestEnv : AppContainer {
 
@@ -63,6 +67,9 @@ class ReminderTestEnv : AppContainer {
     override val lists: ListRepository = InMemoryListRepository(store)
     override val settings: SettingsRepository = InMemorySettingsRepository(store)
     override val backup: BackupService = UnavailableBackupService()
+    override val cleanUp: CleanUp = InMemoryCleanUp(store, clock)
+    override val finishSound = CountingFinishSound()
+    override val undo = TaskUndo(tasks, reminders)
 
     val alarmManager: AlarmManager = context.getSystemService(AlarmManager::class.java)
     val notificationManager: NotificationManager = context.getSystemService(NotificationManager::class.java)

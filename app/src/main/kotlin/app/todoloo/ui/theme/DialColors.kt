@@ -3,8 +3,8 @@ package app.todoloo.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * The Dial palette. These seven colours are the whole palette: the app is always light
- * and never reads the phone's dark mode or wallpaper colours.
+ * The Dial palette. These seven colours, and [ListColors] for marking lists, are the whole
+ * palette: the app is always light and never reads the phone's dark mode or wallpaper colours.
  */
 object DialColors {
     /** App background, the "device body". */
@@ -20,9 +20,9 @@ object DialColors {
     val Muted = Color(0xFF6F6D65)
 
     /**
-     * The one signature colour. It has exactly four uses: today's day key, the add key,
-     * a reminder dot, and the carried-over tag. It is never decoration, and text on it
-     * is [Ink].
+     * The one signature colour. It has exactly four uses: today's day key, the keys that
+     * add (the add key and "Add to calendar"), a reminder dot, and the carried-over tag.
+     * It is never decoration, and text on it is [Ink].
      */
     val Signal = Color(0xFFF2B600)
 

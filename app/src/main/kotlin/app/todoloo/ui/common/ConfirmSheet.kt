@@ -27,32 +27,20 @@ fun ConfirmSheet(
     onDismiss: () -> Unit,
 ) {
     DialSheet(onDismiss = onDismiss) {
-        ConfirmContent(title, message, confirmLabel, onConfirm, onDismiss)
-    }
-}
-
-/** The inside of [ConfirmSheet], for a sheet that switches to a question in place. */
-@Composable
-fun ConfirmContent(
-    title: String,
-    message: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    SheetTitle(title)
-    DialText(message, DialType.Step, maxLines = 4, modifier = Modifier.padding(horizontal = 2.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
-        Chip(
-            confirmLabel,
-            selected = true,
-            onClick = onConfirm,
-            surface = ChipSurface.Panel,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+        SheetTitle(title)
+        DialText(message, DialType.Step, maxLines = 4, modifier = Modifier.padding(horizontal = 2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Chip("Cancel", selected = false, onClick = onDismiss, surface = ChipSurface.Panel)
+            Chip(
+                confirmLabel,
+                selected = true,
+                onClick = onConfirm,
+                surface = ChipSurface.Panel,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
     }
 }

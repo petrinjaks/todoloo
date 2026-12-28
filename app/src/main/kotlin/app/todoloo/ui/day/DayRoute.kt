@@ -10,7 +10,7 @@ import java.time.LocalTime
 /**
  * The day screen wired to its [DayViewModel], which is built from the container in
  * [LocalAppContainer]. MainActivity shares the same view model (see [DayViewModel.factory])
- * and hands it the days notifications ask for.
+ * and hands it what notifications ask to see.
  */
 @Composable
 fun DayRoute(

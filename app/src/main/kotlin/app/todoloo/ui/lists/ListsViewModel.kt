@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,15 +22,18 @@ data class ListEntryUi(
 
 /** Everything the Lists screen draws. */
 data class ListsUiState(
-    /** The Inbox first, then the owner's lists in their order. */
+    /** "12": how many tasks are open in all, with and without a list. */
+    val allOpenCount: String,
+    /** Home first, then the owner's lists in their order. */
     val rows: List<ListEntryUi>,
     /** False until the repository has answered. */
     val loaded: Boolean,
 ) {
     companion object {
-        val Loading = ListsUiState(emptyList(), loaded = false)
+        val Loading = ListsUiState(allOpenCount = "", emptyList(), loaded = false)
 
-        fun build(lists: List<ListSummary>): ListsUiState = ListsUiState(
+        fun build(lists: List<ListSummary>, allOpen: Int): ListsUiState = ListsUiState(
+            allOpenCount = allOpen.toString(),
             rows = lists.map {
                 ListEntryUi(it.list.id, it.list.name, it.openCount.toString())
             },
@@ -52,8 +55,7 @@ class ListsViewModel(container: AppContainer) : ViewModel(), ListsActions {
 
     private val lists = container.lists
 
-    val state: StateFlow<ListsUiState> = lists.observeLists()
-        .map(ListsUiState::build)
+    val state: StateFlow<ListsUiState> = combine(lists.observeLists(), container.tasks.observeOpenCount(), ListsUiState::build)
         .stateIn(viewModelScope, SharingStarted.Eagerly, ListsUiState.Loading)
 
     private val _newListName = MutableStateFlow("")

@@ -14,9 +14,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import app.todoloo.reminders.ReminderIntents
 import app.todoloo.reminders.ReminderNotifier
 import app.todoloo.ui.TodolooRoot
 import app.todoloo.ui.day.DayViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -45,6 +49,11 @@ class MainActivity : ComponentActivity() {
 
         // A restored activity's intent is the one it was first started with: already handled.
         if (savedInstanceState == null) handleRequest(intent)
+        lifecycleScope.launch {
+            // Not while the app starts, which it would slow down.
+            delay(SOUND_AFTER_MILLIS)
+            appContainer.finishSound.prepare()
+        }
 
         setContent {
             CompositionLocalProvider(LocalAppContainer provides appContainer) {
@@ -90,7 +99,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         ReminderNotifier.onReminderOpened(this, intent)
         val requested = intent.requestedDay() ?: return
-        day.openRequestedDay(requested)
+        day.openRequestedDay(requested, ReminderIntents.openedTaskId(intent))
         requestedDay = requested
     }
 
@@ -104,6 +113,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** How long after the start the finish sound is loaded. A tick before that loads it itself. */
+        private const val SOUND_AFTER_MILLIS = 1_000L
+
         /** Long extra: the day to show, as [LocalDate.toEpochDay]. */
         const val EXTRA_OPEN_DAY = "app.todoloo.extra.OPEN_DAY"
 

@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -160,7 +163,7 @@ fun GlyphKey(
 enum class KeyGlyph { Calendar, Lists, Previous, Next, Plus, Minus, Close }
 
 @Composable
-private fun Glyph(glyph: KeyGlyph, color: Color, modifier: Modifier = Modifier) {
+internal fun Glyph(glyph: KeyGlyph, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(16.dp)) {
         val s = DialDimens.CheckStroke.toPx()
         val w = size.width
@@ -230,7 +233,10 @@ fun AddKey(
     }
 }
 
-/** A pill key with a word on it, as tall as its neighbours: "Pick a day" after the day keys. */
+/**
+ * A pill key with a word on it, as tall as its neighbours: "Pick a day" after the day keys.
+ * [glyph] is drawn before the word.
+ */
 @Composable
 fun TextKey(
     label: String,
@@ -238,17 +244,23 @@ fun TextKey(
     modifier: Modifier = Modifier,
     fill: Color = DialColors.Panel,
     height: Dp = DialDimens.RoundKey,
+    glyph: KeyGlyph? = null,
 ) {
     val shape = RoundedCornerShape(height / 2)
-    Box(
+    Row(
         modifier = modifier
             .height(height)
             .clip(shape)
             .background(fill, shape)
             .dialClickable(onClick = onClick)
             .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (glyph != null) {
+            Glyph(glyph, DialColors.Ink)
+            Spacer(Modifier.width(8.dp))
+        }
         DialText(label, DialType.Key)
     }
 }

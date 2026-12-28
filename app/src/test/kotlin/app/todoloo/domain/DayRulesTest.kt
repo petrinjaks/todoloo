@@ -8,6 +8,7 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 class DayRulesTest {
 
@@ -21,6 +22,29 @@ class DayRulesTest {
         createdAt: Instant = t0.plusSeconds(id),
         completedAt: Instant? = null,
     ) = Task(id = id, title = "Task $id", day = day, reminderTime = time, createdAt = createdAt, completedAt = completedAt)
+
+    @Test
+    fun `quick days are the next three days, Saturday and Monday, each once and in order`() {
+        fun offered(today: String): List<Int> =
+            LocalDate.parse(today).let { day -> DayRules.quickDays(day).map { ChronoUnit.DAYS.between(day, it).toInt() } }
+        assertEquals("Monday: the next one is a week away", listOf(0, 1, 2, 3, 5, 7), offered("2026-12-21"))
+        assertEquals("Tuesday", listOf(0, 1, 2, 3, 4, 6), offered("2026-12-22"))
+        assertEquals("Wednesday", listOf(0, 1, 2, 3, 5), offered("2026-12-23"))
+        assertEquals("Thursday", listOf(0, 1, 2, 3, 4), offered("2026-12-24"))
+        assertEquals("Friday", listOf(0, 1, 2, 3), offered("2026-12-25"))
+        assertEquals("Saturday: the next one is a week away", listOf(0, 1, 2, 3, 7), offered("2026-12-26"))
+        assertEquals("Sunday", listOf(0, 1, 2, 3, 6), offered("2026-12-27"))
+    }
+
+    @Test
+    fun `quick add offers today, tomorrow and the next Monday`() {
+        fun offered(today: String): List<Int> =
+            LocalDate.parse(today).let { day -> DayRules.quickAddDays(day).map { ChronoUnit.DAYS.between(day, it).toInt() } }
+        assertEquals("Monday: the next one is a week away", listOf(0, 1, 7), offered("2026-12-21"))
+        assertEquals("Tuesday", listOf(0, 1, 6), offered("2026-12-22"))
+        assertEquals("Saturday", listOf(0, 1, 2), offered("2026-12-26"))
+        assertEquals("Sunday: tomorrow is the next Monday", listOf(0, 1), offered("2026-12-27"))
+    }
 
     @Test
     fun `today shows tasks for today and for earlier days`() {
@@ -72,7 +96,20 @@ class DayRulesTest {
     }
 
     @Test
-    fun `reminders come first by time and the rest follow in the order added`() {
+    fun `tasks have the order set by hand, after those from before there was one`() {
+        val old = listOf(task(4, today, LocalTime.of(7, 0)), task(1, today))
+        val placed = listOf(
+            task(5, today).copy(position = -10),
+            task(3, today).copy(position = 20),
+            // At one place, the one added first is first, whatever their reminders.
+            task(2, today, LocalTime.of(20, 0)).copy(position = 30),
+            task(6, today, LocalTime.of(6, 0)).copy(position = 30),
+        )
+        assertEquals(old + placed, (placed + old).reversed().sortedWith(DayRules.dayOrder))
+    }
+
+    @Test
+    fun `without an order set by hand, reminders come first by time and the rest follow in the order added`() {
         val plainEarly = task(1, today)
         val late = task(2, today, LocalTime.of(19, 0))
         val plainLate = task(3, today)

@@ -7,14 +7,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
 import app.todoloo.domain.SettingsRepository
+import app.todoloo.domain.StepPlace
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
+import app.todoloo.ui.common.UndoUi
 import app.todoloo.ui.components.DialPress
 import app.todoloo.ui.day.DayActions
 import app.todoloo.ui.day.DayOverlay
 import app.todoloo.ui.day.DayScreen
 import app.todoloo.ui.day.DayUiState
-import app.todoloo.ui.day.UndoUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.QuickAddDraft
 import app.todoloo.ui.quickadd.QuickAddUiState
@@ -42,6 +43,7 @@ internal fun DayPreview(
     draft: QuickAddDraft = QuickAddDraft(day = day),
     expanded: Boolean = false,
     overlay: DayOverlay? = null,
+    shownList: Long? = SampleData.HOME,
     prepare: suspend (InMemoryAppContainer) -> UndoUi? = { null },
 ) {
     val container = remember { InMemoryAppContainer.preview() }
@@ -54,10 +56,13 @@ internal fun DayPreview(
                 day = day,
                 open = container.tasks.observeOpenForDay(day, today).first(),
                 done = container.tasks.observeDoneForDay(day, today).first(),
+                lists = container.lists.getLists(),
+                shownList = shownList,
             )
         }
     }
-    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = false)
+    val lists = remember { runBlocking { container.lists.getLists() } }
+    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, lists, allowNoDay = false)
     CompositionLocalProvider(LocalAppContainer provides container, LocalIndication provides DialPress) {
         DayScreen(
             state = state,
@@ -78,6 +83,24 @@ internal fun DayPreview(
 @Composable
 fun TodayPreview() = DayPreview(expanded = true)
 
+/** Every task of the day, each row naming its list. */
+@Preview(name = "Today, all lists", widthDp = 360, heightDp = 720)
+@Composable
+fun TodayAllPreview() = DayPreview(shownList = null)
+
+/** Two steps under "Pay the fee" of "Renew passport", one of them done. */
+internal suspend fun addNestedSteps(container: InMemoryAppContainer) {
+    val fee = container.tasks.observeTask(SampleData.RENEW_PASSPORT).first()!!.steps.single { it.title == "Pay the fee" }
+    val card = container.tasks.addStep(SampleData.RENEW_PASSPORT, "Find the card", StepPlace(parentId = fee.id))
+    container.tasks.addStep(SampleData.RENEW_PASSPORT, "Keep the receipt", StepPlace(parentId = fee.id))
+    container.tasks.setStepDone(card, done = true)
+}
+
+/** A task with its steps under it, and steps under one of those. */
+@Preview(name = "Today, subtasks", widthDp = 360, heightDp = 720)
+@Composable
+fun TodaySubtasksPreview() = DayPreview(shownList = null, prepare = { container -> addNestedSteps(container); null })
+
 /** A task being typed, set for tomorrow with the 14:55 reminder: three taps from here. */
 @Preview(name = "Today, adding", widthDp = 360, heightDp = 720)
 @Composable
@@ -86,13 +109,14 @@ fun TodayAddingPreview() = DayPreview(
     expanded = true,
 )
 
-/** Just after ticking "Send the revised offer": it is under Done today, with the undo bar. */
+/** Just after ticking "Send the revised offer" in Work: it is under Done today, with the undo bar. */
 @Preview(name = "Today, undo", widthDp = 360, heightDp = 720)
 @Composable
 fun TodayUndoPreview() = DayPreview(
+    shownList = SampleData.WORK,
     prepare = { container ->
-        val completion = container.tasks.complete(11L)!!
-        UndoUi("Finished: Send the revised offer", completion)
+        container.tasks.complete(11L)
+        UndoUi("Finished: Send the revised offer") {}
     },
 )
 
@@ -124,14 +148,19 @@ fun TimePickerPreview() = DayPreview(
 internal object NoDayActions : DayActions {
     override fun selectDay(day: LocalDate) = Unit
     override fun showToday() = Unit
+    override fun showList(listId: Long?) = Unit
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
-    override fun dismissUndo() = Unit
     override fun reopen(taskId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveLater(taskId: Long) = Unit
+    override fun delete(taskId: Long) = Unit
+    override fun reorder(taskId: Long, toId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit
+    override fun chooseListOption(listId: Long?) = Unit
     override fun pickQuickAddDay(day: LocalDate) = Unit
     override fun pickQuickAddTime(time: LocalTime) = Unit
     override fun quickAddReminderCanRing(): Boolean = false

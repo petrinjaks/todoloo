@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,6 +26,7 @@ fun DialText(
     color: Color = Color.Unspecified,
     decoration: TextDecoration? = null,
     maxLines: Int = 1,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val merged = when {
         color == Color.Unspecified && decoration == null -> style
@@ -37,6 +39,7 @@ fun DialText(
         text = text,
         modifier = modifier,
         style = merged,
+        onTextLayout = onTextLayout,
         maxLines = maxLines,
         softWrap = maxLines > 1,
         overflow = TextOverflow.Ellipsis,

@@ -8,15 +8,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.todoloo.domain.TaskList
 
 /**
- * The app's SQLite database, file [FILE_NAME]. Version 1; the schema of every version is
- * exported to `app/schemas` so later versions can write and test migrations.
+ * The app's SQLite database, file [FILE_NAME]. Version 2; older files are upgraded by
+ * [Migration1To2]. The schema of every version is exported to `app/schemas` so migrations
+ * can be written and tested.
  *
- * The Inbox row is inserted whenever the database is opened and missing, so it exists from
+ * The Home row is inserted whenever the database is opened and missing, so it exists from
  * the first query on and can never be lost.
  */
 @Database(
     entities = [ListEntity::class, TaskEntity::class, StepEntity::class, SettingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class TodolooDatabase : RoomDatabase() {
@@ -34,22 +35,23 @@ abstract class TodolooDatabase : RoomDatabase() {
          */
         fun onDisk(context: Context): TodolooDatabase =
             Room.databaseBuilder(context.applicationContext, TodolooDatabase::class.java, FILE_NAME)
-                .addCallback(EnsureInbox)
+                .addMigrations(Migration1To2)
+                .addCallback(EnsureHome)
                 .build()
 
         /** A database that lives only in memory, for tests. */
         fun inMemory(context: Context): TodolooDatabase =
             Room.inMemoryDatabaseBuilder(context.applicationContext, TodolooDatabase::class.java)
-                .addCallback(EnsureInbox)
+                .addCallback(EnsureHome)
                 .build()
     }
 
-    /** Inserts the Inbox row when it is missing. */
-    private object EnsureInbox : Callback() {
+    /** Inserts the Home row when it is missing. */
+    private object EnsureHome : Callback() {
         override fun onOpen(db: SupportSQLiteDatabase) {
             db.execSQL(
-                "INSERT OR IGNORE INTO lists (id, name, position, isInbox) VALUES (?, ?, 0, 1)",
-                arrayOf<Any>(TaskList.INBOX_ID, TaskList.INBOX_NAME),
+                "INSERT OR IGNORE INTO lists (id, name, position, colour) VALUES (?, ?, 0, 0)",
+                arrayOf<Any>(TaskList.HOME_ID, TaskList.HOME_NAME),
             )
         }
     }

@@ -28,6 +28,10 @@ object DialDimens {
     /** A round key such as the calendar key. */
     val RoundKey = 36.dp
 
+    /** A list key's touch target, and the coloured circle in it. */
+    val ListKey = 44.dp
+    val ListCircle = 28.dp
+
     /** The add key and the input beside it. */
     val AddKey = 44.dp
 
@@ -35,8 +39,12 @@ object DialDimens {
     val ChipGap = 6.dp
 
     val SheetRadius = 16.dp
-    val StepRowHeight = 36.dp
-    val StepCheckSize = 16.dp
+
+    /** A step: its line, its check circle, and how much further in the steps under it are. */
+    val StepRowHeight = 40.dp
+    val StepCheckSize = 18.dp
+    val NestedStepCheckSize = 16.dp
+    val StepIndent = 28.dp
 
     val ReminderDot = 7.dp
 }

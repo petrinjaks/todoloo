@@ -10,17 +10,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import app.todoloo.LocalAppContainer
+import app.todoloo.domain.CalendarEvent
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.RepeatKind
 import app.todoloo.domain.RepeatRule
 import app.todoloo.domain.SettingsRepository
-import app.todoloo.domain.TaskList
 import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
 import app.todoloo.fake.SampleData
 import app.todoloo.ui.components.DialPress
-import app.todoloo.ui.detail.DetailMode
 import app.todoloo.ui.detail.TaskDetailActions
 import app.todoloo.ui.detail.TaskDetailSheet
 import app.todoloo.ui.detail.TaskDetailUiState
@@ -61,20 +61,20 @@ private fun Dial(container: InMemoryAppContainer, content: @Composable () -> Uni
     }
 }
 
-/** The Lists screen: Inbox first, then the owner's lists with their open counts. */
+/** The Lists screen: All, then Home, then the owner's lists with their open counts. */
 @Preview(name = "Lists", widthDp = 360, heightDp = 720)
 @Composable
 fun ListsPreview() {
     val container = remember { InMemoryAppContainer.preview() }
-    val state = remember { runBlocking { ListsUiState.build(container.lists.observeLists().first()) } }
+    val state = remember { runBlocking { ListsUiState.build(container.lists.observeLists().first(), container.tasks.observeOpenCount().first()) } }
     Dial(container) {
-        ListsScreen(state, newListName = "", actions = NoListsActions, onBack = {}, onOpenList = {}, onOpenSettings = {})
+        ListsScreen(state, newListName = "", actions = NoListsActions, onBack = {}, onOpenAll = {}, onOpenList = {}, onOpenSettings = {})
     }
 }
 
 @Composable
 private fun ListPreview(
-    listId: Long,
+    listId: Long?,
     doneExpanded: Boolean = false,
     overlay: ListOverlay? = null,
     draft: QuickAddDraft = QuickAddDraft(),
@@ -85,11 +85,17 @@ private fun ListPreview(
     val state = remember {
         runBlocking {
             prepare(container)
-            val list = container.lists.getLists().firstOrNull { it.id == listId }
-            ListUiState.build(list, container.tasks.observeList(listId).first(), reference, doneExpanded, listId)
+            if (listId == null) {
+                ListUiState.buildAll(container.tasks.observeAll().first(), reference, doneExpanded)
+            } else {
+                ListUiState.build(
+                    listId, container.lists.getLists(), container.tasks.observeList(listId).first(), reference, doneExpanded,
+                )
+            }
         }
     }
-    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, allowNoDay = true)
+    val lists = remember { runBlocking { container.lists.getLists() } }
+    val quickAdd = QuickAddUiState.build(draft, reference, SettingsRepository.DEFAULT_PRESET_TIMES, lists, allowNoDay = true)
     Dial(container) {
         ListScreen(
             state = state,
@@ -131,9 +137,9 @@ fun ListDoneOpenPreview() = ListPreview(SampleData.HOME, doneExpanded = true, pr
 /** Adding on a list screen: no day by default, and the reminder chips are there too. */
 @Preview(name = "List, adding", widthDp = 360, heightDp = 720)
 @Composable
-fun ListAddingPreview() = ListPreview(SampleData.WORK, draft = QuickAddDraft(text = "Draft the budget"), expanded = true)
+fun ListAddingPreview() = ListPreview(SampleData.WORK, draft = QuickAddDraft(text = "Draft the budget", listId = SampleData.WORK), expanded = true)
 
-/** "Edit" on a list: rename it, or start deleting it. */
+/** "Edit" on a list: change its name or colour, or start deleting it. */
 @Preview(name = "List, edit", widthDp = 360, heightDp = 720)
 @Composable
 fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
@@ -143,20 +149,25 @@ fun ListEditPreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.Edit)
 @Composable
 fun ListDeletePreview() = ListPreview(SampleData.WORK, overlay = ListOverlay.ConfirmDelete)
 
-/** The Inbox: no "Edit" key, since it cannot be renamed or deleted. */
-@Preview(name = "Inbox", widthDp = 360, heightDp = 720)
+/** "Edit" on Home: its name and colour can change, but there is no "Delete list". */
+@Preview(name = "Home, edit", widthDp = 360, heightDp = 720)
 @Composable
-fun InboxPreview() = ListPreview(TaskList.INBOX_ID)
+fun HomeEditPreview() = ListPreview(SampleData.HOME, overlay = ListOverlay.Edit)
+
+/** All: every task with its list's name, and no "Edit" key. */
+@Preview(name = "All", widthDp = 360, heightDp = 720)
+@Composable
+fun AllPreview() = ListPreview(listId = null, doneExpanded = true, prepare = ::fillHome)
 
 @Composable
 private fun DetailPreview(
     taskId: Long = SampleData.RENEW_PASSPORT,
-    mode: DetailMode = DetailMode.Fields,
     scrolled: Boolean = false,
     prepare: suspend (InMemoryAppContainer) -> Unit = { container ->
         // The sample sheet has the 14:55 reminder set.
         val task = container.tasks.getTask(SampleData.RENEW_PASSPORT)!!
         container.tasks.update(task.copy(reminderTime = LocalTime.of(14, 55)))
+        addNestedSteps(container)
     },
 ) {
     val container = remember { InMemoryAppContainer.preview() }
@@ -179,19 +190,18 @@ private fun DetailPreview(
                 state = state,
                 actions = NoDetailActions,
                 onClose = {},
-                initialMode = mode,
                 scrollState = remember { ScrollState(if (scrolled) 10_000 else 0) },
             )
         }
     }
 }
 
-/** "Renew passport" in its sheet over Today. */
+/** "Renew passport" in its sheet over Today, with its steps and the steps under one of them. */
 @Preview(name = "Detail", widthDp = 360, heightDp = 720)
 @Composable
 fun DetailSheetPreview() = DetailPreview()
 
-/** The same sheet scrolled to its end: steps, notes, "Delete task" and "Done". */
+/** The same sheet scrolled to its end: the list and the notes. */
 @Preview(name = "Detail, scrolled", widthDp = 360, heightDp = 720)
 @Composable
 fun DetailScrolledPreview() = DetailPreview(scrolled = true)
@@ -212,19 +222,16 @@ fun DetailCarriedPreview() = DetailPreview(
     },
 )
 
-/** Deleting a task asks first. */
-@Preview(name = "Detail, delete", widthDp = 360, heightDp = 720)
-@Composable
-fun DetailDeletePreview() = DetailPreview(mode = DetailMode.ConfirmDelete)
-
 @Composable
 private fun SettingsPreview(status: ReminderStatus, note: BackupNote? = null, picker: Int? = null) {
     val container = remember { InMemoryAppContainer.preview().also { (it.reminderHealth as FixedReminderHealth).current = status } }
-    val state = SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status, note)
+    val state = SettingsUiState.build(
+        SettingsRepository.DEFAULT_PRESET_TIMES, status, DeleteFinishedAfter.DEFAULT, finishSound = true, backup = note,
+    )
     Dial(container) {
         SettingsScreen(
             state = state,
-            version = "0.1.0",
+            version = "0.2.0",
             actions = NoSettingsActions,
             onBack = {},
             onExport = {},
@@ -240,7 +247,7 @@ private val allWell = ReminderStatus(notificationsAllowed = true, exactAlarmsAll
 /** Settings with everything in order, just after an export. */
 @Preview(name = "Settings", widthDp = 360, heightDp = 720)
 @Composable
-fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 4 lists, 12 tasks and 4 steps."))
+fun SettingsAllWellPreview() = SettingsPreview(allWell, BackupNote("Backup saved: 3 lists, 12 tasks and 4 subtasks."))
 
 /** Settings when notifications are off and the phone restricts the app. */
 @Preview(name = "Settings, problem", widthDp = 360, heightDp = 720)
@@ -261,14 +268,19 @@ private object NoListActions : ListActions {
     override fun complete(taskId: Long, holdMillis: Long) = Unit
     override fun undo() = Unit
     override fun reopen(taskId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun moveToTomorrow(taskId: Long) = Unit
+    override fun delete(taskId: Long) = Unit
+    override fun reorder(taskId: Long, toId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
     override fun toggleDone() = Unit
-    override fun rename(name: String) = Unit
+    override fun editList(name: String, colour: Int) = Unit
     override fun deleteList() = Unit
     override fun clearDone() = Unit
     override fun setQuickAddText(text: String) = Unit
     override fun chooseDayOption(option: DayOption) = Unit
     override fun chooseTimeOption(option: TimeOption) = Unit
+    override fun chooseListOption(listId: Long?) = Unit
     override fun pickQuickAddDay(day: LocalDate) = Unit
     override fun pickQuickAddTime(time: LocalTime) = Unit
     override fun quickAddReminderCanRing(): Boolean = false
@@ -285,18 +297,28 @@ private object NoDetailActions : TaskDetailActions {
     override fun pickTime(time: LocalTime) = Unit
     override fun chooseRepeat(kind: RepeatKind) = Unit
     override fun setEveryDays(days: Int) = Unit
-    override fun chooseList(listId: Long) = Unit
+    override fun setRepeatDays(days: Int) = Unit
+    override fun chooseList(listId: Long?) = Unit
     override fun setNotes(notes: String) = Unit
-    override fun toggleStep(stepId: Long) = Unit
+    override fun setStepDone(stepId: Long, done: Boolean) = Unit
     override fun renameStep(stepId: Long, title: String) = Unit
     override fun deleteStep(stepId: Long) = Unit
+    override fun reorderStep(stepId: Long, toId: Long) = Unit
+    override var newStep: String = ""
+    override fun typeStepAfter(stepId: Long) = Unit
+    override fun typeStepUnder(stepId: Long) = Unit
+    override fun typeStepLast() = Unit
     override fun addStep(title: String): Boolean = false
     override fun deleteTask() = Unit
     override fun suggestedTime(): LocalTime = LocalTime.of(15, 0)
+    override suspend fun calendarEvent(): CalendarEvent? = null
+    override fun saveTypedNow() = Unit
 }
 
 private object NoSettingsActions : SettingsActions {
     override fun setPreset(index: Int, time: LocalTime) = Unit
+    override fun setDeleteFinishedAfter(after: DeleteFinishedAfter) = Unit
+    override fun setFinishSound(on: Boolean) = Unit
     override fun refreshStatus() = Unit
     override fun suggestedFileName(): String = "todoloo-backup-2026-12-19.json"
     override fun export(open: () -> OutputStream?) = Unit

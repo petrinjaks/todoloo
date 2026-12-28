@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.todoloo.AppContainer
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.Formats
 import app.todoloo.domain.ReminderStatus
 import app.todoloo.domain.SettingsRepository
@@ -44,6 +45,10 @@ data class SettingsUiState(
     val presets: List<PresetUi>,
     /** Empty when reminders can fire on time. */
     val problems: List<ReminderProblem>,
+    /** How long finished tasks are kept. Null until it has been read. */
+    val deleteFinishedAfter: DeleteFinishedAfter?,
+    /** Whether ticking off a task makes a sound. Null until it has been read. */
+    val finishSound: Boolean?,
     val backup: BackupNote?,
     /** Set once a picked file has been checked and is a good backup; null otherwise. */
     val importQuestion: ImportQuestion? = null,
@@ -57,25 +62,33 @@ data class SettingsUiState(
     val allWellLine: String get() = "Reminders can fire on time."
 
     companion object {
-        fun build(presets: List<LocalTime>, status: ReminderStatus, backup: BackupNote?) = SettingsUiState(
+        fun build(
+            presets: List<LocalTime>,
+            status: ReminderStatus,
+            deleteFinishedAfter: DeleteFinishedAfter?,
+            finishSound: Boolean?,
+            backup: BackupNote?,
+        ) = SettingsUiState(
             presets = presets.mapIndexed { i, t -> PresetUi(i, t, Formats.time(t)) },
             problems = buildList {
                 if (!status.notificationsAllowed) add(ReminderProblem.Notifications)
                 if (!status.exactAlarmsAllowed) add(ReminderProblem.ExactAlarms)
                 if (!status.batteryUnrestricted) add(ReminderProblem.Battery)
             },
+            deleteFinishedAfter = deleteFinishedAfter,
+            finishSound = finishSound,
             backup = backup,
         )
 
-        /** "2 lists, 12 tasks and 4 steps" */
+        /** "2 lists, 12 tasks and 4 subtasks" */
         fun describe(summary: BackupSummary): String =
-            "${Words.count(summary.lists, "list")}, ${Words.count(summary.tasks, "task")} and ${Words.count(summary.steps, "step")}"
+            "${Words.count(summary.lists, "list")}, ${Words.count(summary.tasks, "task")} and ${Words.count(summary.steps, "subtask")}"
 
         /** "Replace everything with this backup? It holds 34 tasks in 4 lists. ..." */
         fun importQuestion(summary: BackupSummary) = ImportQuestion(
             title = "Replace everything with this backup?",
             message = "It holds ${Words.count(summary.tasks, "task")} in ${Words.count(summary.lists, "list")}. " +
-                "Every task, list and step now in the app is replaced. This cannot be undone.",
+                "Every task, list and subtask now in the app is replaced. This cannot be undone.",
         )
     }
 }
@@ -83,6 +96,8 @@ data class SettingsUiState(
 /** What Settings can ask for. */
 interface SettingsActions {
     fun setPreset(index: Int, time: LocalTime)
+    fun setDeleteFinishedAfter(after: DeleteFinishedAfter)
+    fun setFinishSound(on: Boolean)
 
     /** Re-reads whether reminders can fire; called whenever the screen is shown or resumed. */
     fun refreshStatus()
@@ -114,8 +129,9 @@ interface SettingsActions {
 }
 
 /**
- * State and actions of Settings: the preset reminder times, the reminder status, and
- * export and import of the backup file. File streams are opened and used on [io].
+ * State and actions of Settings: the preset reminder times, the reminder status, how long
+ * finished tasks are kept, the finish sound, and export and import of the backup file. File
+ * streams are opened and used on [io].
  */
 class SettingsViewModel(
     private val container: AppContainer,
@@ -129,18 +145,35 @@ class SettingsViewModel(
 
     val state: StateFlow<SettingsUiState> =
         combine(
-            combine(container.settings.observePresetTimes(), status, backupNote, SettingsUiState::build),
+            combine(
+                container.settings.observePresetTimes(),
+                status,
+                container.settings.observeDeleteFinishedAfter(),
+                container.settings.observeFinishSound(),
+                backupNote,
+                SettingsUiState::build,
+            ),
             importQuestion,
             askForNotifications,
         ) { base, question, ask -> base.copy(importQuestion = question, askForNotifications = ask) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                SettingsUiState.build(SettingsRepository.DEFAULT_PRESET_TIMES, status.value, null),
+                SettingsUiState.build(
+                    SettingsRepository.DEFAULT_PRESET_TIMES, status.value, deleteFinishedAfter = null, finishSound = null, backup = null,
+                ),
             )
 
     override fun setPreset(index: Int, time: LocalTime) {
         viewModelScope.launch { container.settings.setPresetTime(index, time) }
+    }
+
+    override fun setDeleteFinishedAfter(after: DeleteFinishedAfter) {
+        viewModelScope.launch { container.settings.setDeleteFinishedAfter(after) }
+    }
+
+    override fun setFinishSound(on: Boolean) {
+        viewModelScope.launch { container.settings.setFinishSound(on) }
     }
 
     override fun refreshStatus() {

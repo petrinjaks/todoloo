@@ -7,6 +7,7 @@ import app.todoloo.MainActivity
 import app.todoloo.R
 import app.todoloo.domain.NewTask
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.TaskList
 import app.todoloo.reminders.ReminderTestEnv.Companion.TODAY
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -109,12 +110,27 @@ class ReminderReceiversTest {
     }
 
     @Test
-    fun `an Inbox task's notification shows only the time`() = runTest {
-        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 30)))
+    fun `the notification of a task in no list shows only the time`() = runTest {
+        val id = env.tasks.add(NewTask("Dentist", listId = null, day = TODAY, reminderTime = LocalTime.of(9, 30)))
 
         fireOnlyAlarm()
 
         assertEquals("09:30", env.notificationFor(id)!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test
+    fun `reminders fire for every list, and each opens its own task`() = runTest {
+        val lists = listOf(TaskList.HOME_ID, env.lists.create("Work"), env.lists.create("Garden"), null)
+        val ids = lists.map { env.tasks.add(NewTask("In list $it", listId = it, day = TODAY, reminderTime = LocalTime.of(9, 30))) }
+
+        env.clock.advance(Duration.ofMinutes(90))
+        env.alarms.toList().forEach(env::fire)
+
+        for (id in ids) {
+            val tap = shadowOf(env.notificationFor(id)!!.contentIntent).savedIntent
+            assertEquals(id, ReminderIntents.openedTaskId(tap))
+        }
+        assertNull("the summary is about no single task", ReminderIntents.openedTaskId(shadowOf(summary()!!.contentIntent).savedIntent))
     }
 
     @Test
@@ -233,6 +249,67 @@ class ReminderReceiversTest {
         fireOnlyAlarm()
         assertNotNull(env.notificationFor(id))
         assertTrue(env.alarms.isEmpty())
+    }
+
+    /** What can be undone, for a task with a reminder. */
+    private val changes = listOf<suspend (Long) -> Unit>(
+        { env.undo.complete(it) },
+        { env.undo.move(it, TODAY.plusDays(1), TODAY) },
+        { env.undo.delete(it) },
+    )
+
+    @Test
+    fun `a reminder that comes due before a finish, a move or a delete is undone shows after the undo`() = runTest {
+        for (change in changes) {
+            val time = env.clock.now.atZone(env.clock.zone).toLocalTime().plusMinutes(1)
+            val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = time))
+            env.clock.advance(Duration.ofSeconds(58))
+            change(id)
+            env.clock.advance(Duration.ofSeconds(4))
+            env.undo.undo()
+            env.idle()
+
+            env.fire(env.onlyAlarm)
+            assertNotNull(env.notificationFor(id))
+            assertTrue("it shows once", env.alarms.isEmpty())
+            env.tasks.delete(id)
+        }
+    }
+
+    @Test
+    fun `a reminder changed to a time that has passed does not show at its old time when a move is undone`() = runTest {
+        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(14, 0)))
+        env.undo.move(id, TODAY.plusDays(1), TODAY)
+        env.tasks.update(env.task(id)!!.copy(reminderTime = LocalTime.of(7, 0)))
+        env.undo.undo()
+        env.idle()
+
+        assertEquals(TODAY, env.task(id)!!.day)
+        assertTrue(env.alarms.isEmpty())
+    }
+
+    @Test
+    fun `undoing a finish, a move or a delete brings the snooze back`() = runTest {
+        val id = env.tasks.add(NewTask("Dentist", day = TODAY, reminderTime = LocalTime.of(9, 0)))
+        env.clock.advance(Duration.ofHours(1))
+        env.fire(env.onlyAlarm)
+        env.notificationFor(id)!!.actions[1].actionIntent.send() // Snooze
+        env.idle()
+        val snoozed = env.onlyAlarm.triggerAtMs
+        val task = env.task(id)
+        env.clock.advance(Duration.ofMinutes(10))
+
+        for (change in changes) {
+            change(id)
+            assertTrue("the snooze is dropped", env.alarms.none { it.triggerAtMs == snoozed })
+            env.undo.undo()
+            env.idle()
+            assertEquals(task, env.task(id))
+            assertEquals(snoozed, env.onlyAlarm.triggerAtMs)
+        }
+        env.clock.advance(Duration.ofMinutes(50))
+        env.fire(env.onlyAlarm)
+        assertNotNull(env.notificationFor(id))
     }
 
     @Test

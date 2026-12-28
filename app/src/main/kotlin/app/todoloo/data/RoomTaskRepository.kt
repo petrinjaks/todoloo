@@ -3,17 +3,22 @@ package app.todoloo.data
 import androidx.room.withTransaction
 import app.todoloo.domain.Completion
 import app.todoloo.domain.DayRules
+import app.todoloo.domain.HandOrder
 import app.todoloo.domain.NewTask
+import app.todoloo.domain.OpenDay
 import app.todoloo.domain.Recurrence
 import app.todoloo.domain.ReminderScheduler
-import app.todoloo.domain.Step
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.Task
 import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
 import app.todoloo.domain.TaskRepository
 import app.todoloo.domain.TaskRow
+import app.todoloo.domain.reordered
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Clock
 import java.time.Instant
@@ -37,6 +42,13 @@ class RoomTaskRepository(
     private val steps = db.steps()
     private val lists = db.lists()
 
+    /**
+     * The task that was deleted last, for [restore]. It gets a new position with all the others,
+     * and new tasks go after it, so that it still has its place. Only used in transactions.
+     */
+    @Volatile
+    private var lastDeleted: Task? = null
+
     /** "Now" at the precision the database stores, so what is written is what is read back. */
     private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MILLIS)
 
@@ -46,7 +58,7 @@ class RoomTaskRepository(
             entities.map { it.toDomain() }
                 .filter { DayRules.showsOn(it.task, day, today) }
                 .sortedWith(compareBy(DayRules.dayOrder) { it.task })
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     override fun observeDoneForDay(day: LocalDate, today: LocalDate): Flow<List<TaskRow>> {
@@ -58,11 +70,25 @@ class RoomTaskRepository(
         } else {
             tasks.observeFinishedOn(day.toEpochDay())
         }
-        return rows.map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        return rows.toRows()
     }
 
     override fun observeList(listId: Long): Flow<List<TaskRow>> =
-        tasks.observeList(listId).map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
+        tasks.observeList(listId).toRows()
+
+    override fun observeAll(): Flow<List<TaskRow>> =
+        tasks.observeAll().toRows()
+
+    /** Off the main thread: there can be many tasks, each with its steps. */
+    private fun Flow<List<TaskRowEntity>>.toRows(): Flow<List<TaskRow>> =
+        map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override fun observeOpenCount(): Flow<Int> = tasks.observeOpenCount().distinctUntilChanged()
+
+    override fun observeOpenDays(): Flow<Set<OpenDay>> =
+        tasks.observeOpenDays().map { rows -> rows.mapTo(HashSet()) { it.toDomain() } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
     override fun observeTask(taskId: Long): Flow<TaskDetail?> =
         tasks.observeWithSteps(taskId).map { it?.toDomain() }.distinctUntilChanged()
@@ -75,9 +101,10 @@ class RoomTaskRepository(
         val created = db.withTransaction {
             val task = Task(
                 title = draft.title,
-                listId = existingListOrInbox(draft.listId),
+                listId = existingListOrHome(draft.listId),
                 day = draft.day,
                 reminderTime = draft.reminderTime,
+                position = spacingOutIfFull { HandOrder.after(tasks.lastPosition(), lastDeleted?.position) },
                 createdAt = now(),
             ).normalised()
             task.copy(id = tasks.insert(TaskEntity.from(task)))
@@ -88,9 +115,10 @@ class RoomTaskRepository(
 
     override suspend fun update(task: Task) {
         val saved = db.withTransaction {
-            val stored = tasks.get(task.id) ?: return@withTransaction null
+            val stored = getPlaced(task.id) ?: return@withTransaction null
             val next = task.copy(
-                listId = existingListOrInbox(task.listId),
+                listId = existingListOrHome(task.listId),
+                position = stored.position,
                 createdAt = Instant.ofEpochMilli(stored.createdAt),
                 completedAt = stored.completedAt?.let(Instant::ofEpochMilli),
             ).normalised()
@@ -98,6 +126,50 @@ class RoomTaskRepository(
             next
         }
         saved?.let(scheduler::sync)
+    }
+
+    override suspend fun reorder(taskId: Long, toId: Long) {
+        if (taskId == toId) return
+        db.withTransaction {
+            if (getPlaced(taskId) == null || getPlaced(toId) == null) return@withTransaction
+            val position = spacingOutIfFull {
+                val task = tasks.get(taskId)!!.toDomain()
+                val to = tasks.get(toId)!!.toDomain()
+                val place = to.position!!
+                // Next to one of several open tasks at the same position there is no room either.
+                val others = tasks.openCountAt(place) - (if (task.position == place && !task.isDone) 1 else 0)
+                when {
+                    others > 1 -> null
+                    DayRules.dayOrder.compare(task, to) < 0 -> HandOrder.between(place, tasks.positionAfter(place))
+                    else -> HandOrder.between(tasks.positionBefore(place), place)
+                }
+            }
+            tasks.setPositions(listOf(TaskPosition(taskId, position)))
+        }
+    }
+
+    /** The stored task, after all tasks were given a position if it had none. */
+    private suspend fun getPlaced(taskId: Long): TaskEntity? {
+        val stored = tasks.get(taskId)
+        if (stored == null || stored.position != null) return stored
+        spaceOut()
+        return tasks.get(taskId)
+    }
+
+    /** What [find] finds, if need be after making room between all tasks. */
+    private suspend fun spacingOutIfFull(find: suspend () -> Int?): Int =
+        find() ?: run {
+            spaceOut()
+            checkNotNull(find()) { "There is no room between spaced out tasks" }
+        }
+
+    private suspend fun spaceOut() {
+        val stored = tasks.all().map { it.toDomain() }
+        // An import can have brought it back.
+        val deleted = lastDeleted?.takeIf { task -> stored.none { it.id == task.id } }
+        val positions = HandOrder.spacedOut(stored + listOfNotNull(deleted))
+        tasks.setPositions(stored.map { TaskPosition(it.id, positions.getValue(it.id)) })
+        lastDeleted = deleted?.copy(position = positions[deleted.id])
     }
 
     override suspend fun complete(taskId: Long): Completion? {
@@ -119,31 +191,42 @@ class RoomTaskRepository(
 
     /**
      * Creates the occurrence that follows [task] with its steps reset, or returns null when
-     * the task does not repeat or the occurrence already exists. Runs inside [complete]'s
+     * the task does not repeat (any more) or the occurrence already exists. Runs inside [complete]'s
      * transaction.
      */
     private suspend fun nextOccurrence(task: Task, today: LocalDate, now: Instant): Task? {
         val rule = task.repeatRule ?: return null
-        val day = task.day ?: return null
-        val nextDay = Recurrence.next(rule, day, today)
+        val nextDay = Recurrence.nextDay(task, today) ?: return null
         if (tasks.openOccurrenceExists(task.title, task.listId, rule.encode(), nextDay.toEpochDay())) return null
 
-        val draft = task.copy(id = 0, day = nextDay, createdAt = now, completedAt = null)
-        val created = draft.copy(id = tasks.insert(TaskEntity.from(draft)))
-        steps.insertAll(
-            steps.forTask(task.id).map { it.copy(id = 0, taskId = created.id, done = false) },
+        val draft = task.copy(
+            id = 0, day = nextDay, position = getPlaced(task.id)?.position, createdAt = now, completedAt = null,
         )
+        val created = draft.copy(id = tasks.insert(TaskEntity.from(draft)))
+        copySteps(fromTaskId = task.id, toTaskId = created.id)
         return created
+    }
+
+    /** Copies all steps, set to not done, keeping which step is under which. */
+    private suspend fun copySteps(fromTaskId: Long, toTaskId: Long) {
+        val (top, nested) = steps.forTask(fromTaskId).partition { it.parentId == null }
+        val copyIds = steps.insertAll(top.map { it.copy(id = 0, taskId = toTaskId, done = false) })
+        val copyOf = top.map { it.id }.zip(copyIds).toMap()
+        steps.insertAll(
+            nested.map { it.copy(id = 0, taskId = toTaskId, done = false, parentId = copyOf.getValue(it.parentId!!)) },
+        )
     }
 
     override suspend fun undoComplete(completion: Completion) {
         val reopened = db.withTransaction {
+            // Without the finished task, the next occurrence is all that is left of the repeat.
+            val finished = tasks.get(completion.taskId) ?: return@withTransaction null
             completion.nextTaskId?.let { tasks.delete(it) }
             tasks.setCompletedAt(completion.taskId, null)
-            tasks.get(completion.taskId)?.toDomain()
-        }
+            finished.copy(completedAt = null).toDomain()
+        } ?: return
         completion.nextTaskId?.let(scheduler::cancel)
-        reopened?.let(scheduler::sync)
+        scheduler.sync(reopened)
     }
 
     override suspend fun reopen(taskId: Long) {
@@ -154,9 +237,30 @@ class RoomTaskRepository(
         reopened?.let(scheduler::sync)
     }
 
-    override suspend fun delete(taskId: Long) {
-        tasks.delete(taskId)
+    override suspend fun delete(taskId: Long): TaskDetail? {
+        val deleted = db.withTransaction {
+            val task = tasks.get(taskId) ?: return@withTransaction null
+            val detail = TaskDetail(task.toDomain(), steps.forTask(taskId).map { it.toDomain() })
+            tasks.delete(taskId)
+            lastDeleted = detail.task
+            detail
+        }
         scheduler.cancel(taskId)
+        return deleted
+    }
+
+    override suspend fun restore(deleted: TaskDetail) {
+        val restored = db.withTransaction {
+            if (tasks.get(deleted.task.id) != null) return@withTransaction null
+            val place = (lastDeleted?.takeIf { it.id == deleted.task.id } ?: deleted.task).position
+            lastDeleted = null
+            val task = deleted.task.copy(listId = existingListOrHome(deleted.task.listId), position = place)
+            tasks.insert(TaskEntity.from(task))
+            // A step can only be stored after the one it is under.
+            steps.insertAll(deleted.steps.sortedBy { it.parentId != null }.map(StepEntity::from))
+            task
+        }
+        restored?.let(scheduler::sync)
     }
 
     override suspend fun clearDone(listId: Long) {
@@ -166,27 +270,40 @@ class RoomTaskRepository(
         removed.forEach(scheduler::cancel)
     }
 
-    override suspend fun addStep(taskId: Long, title: String): Long {
+    override suspend fun addStep(taskId: Long, title: String, place: StepPlace): Long {
         val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
         return db.withTransaction {
             require(tasks.get(taskId) != null) { "There is no task $taskId" }
-            val position = (steps.maxPosition(taskId) ?: -1) + 1
-            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position))
+            val others = steps.forTask(taskId).map { it.toDomain() }
+            val (parentId, beforeId) = place.within(others)
+            val position = others.firstOrNull { it.id == beforeId }?.position
+                ?.also { steps.moveDownFrom(taskId, it) }
+                ?: ((others.maxOfOrNull { it.position } ?: -1) + 1)
+            steps.insert(StepEntity(taskId = taskId, title = clean, done = false, position = position, parentId = parentId))
         }
     }
 
-    override suspend fun updateStep(step: Step) {
-        val clean = step.title.trim()
+    override suspend fun renameStep(stepId: Long, title: String) {
+        val clean = title.trim()
         require(clean.isNotEmpty()) { "A step needs a title" }
-        steps.setTitleAndDone(step.id, clean, step.done)
+        steps.rename(stepId, clean)
+    }
+
+    override suspend fun setStepDone(stepId: Long, done: Boolean) {
+        if (done) steps.tick(stepId) else steps.untick(stepId)
+    }
+
+    override suspend fun reorderStep(stepId: Long, toId: Long) = db.withTransaction {
+        val all = steps.taskOf(stepId)?.let { steps.forTask(it) }.orEmpty().map { it.toDomain() }
+        for ((id, position) in all.reordered(stepId, toId)) steps.setPosition(id, position)
     }
 
     override suspend fun deleteStep(stepId: Long) {
         steps.delete(stepId)
     }
 
-    /** [listId] when that list exists, otherwise the Inbox, so a task never points at nothing. */
-    private suspend fun existingListOrInbox(listId: Long): Long =
-        if (lists.exists(listId)) listId else TaskList.INBOX_ID
+    /** No list stays no list; a list that does not exist becomes Home, so a task never points at nothing. */
+    private suspend fun existingListOrHome(listId: Long?): Long? =
+        if (listId == null || lists.exists(listId)) listId else TaskList.HOME_ID
 }

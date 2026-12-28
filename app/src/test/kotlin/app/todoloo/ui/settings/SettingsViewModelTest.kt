@@ -4,7 +4,10 @@ import app.todoloo.AppContainer
 import app.todoloo.domain.BackupException
 import app.todoloo.domain.BackupService
 import app.todoloo.domain.BackupSummary
+import app.todoloo.domain.DeleteFinishedAfter
 import app.todoloo.domain.ReminderStatus
+import app.todoloo.domain.Task
+import app.todoloo.domain.TaskDetail
 import app.todoloo.fake.FixedReminderHealth
 import app.todoloo.fake.InMemoryAppContainer
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +30,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Duration
 import java.time.LocalTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -83,6 +87,34 @@ class SettingsViewModelTest {
     private fun vm() = SettingsViewModel(container, io = dispatcher)
 
     @Test
+    fun `finished tasks are kept 90 days until something else is chosen, and choosing deletes nothing yet`() = runTest(dispatcher) {
+        val vm = SettingsViewModel(container, dispatcher)
+        assertEquals(DeleteFinishedAfter.DAYS_90, vm.state.value.deleteFinishedAfter)
+        val finished = memory.clock.instant().minus(Duration.ofDays(1_000))
+        memory.tasks.restore(
+            TaskDetail(Task(77, "Very old", day = memory.today.today.value, createdAt = finished, completedAt = finished), steps = emptyList()),
+        )
+        val before = memory.store.state.value.tasks
+        for (choice in DeleteFinishedAfter.entries) {
+            vm.setDeleteFinishedAfter(choice)
+            assertEquals(choice, vm.state.value.deleteFinishedAfter)
+        }
+        assertEquals(before, memory.store.state.value.tasks)
+    }
+
+    @Test
+    fun `the finish sound is on until it is switched off, and follows what is stored`() = runTest(dispatcher) {
+        val vm = SettingsViewModel(container, dispatcher)
+        assertEquals(true, vm.state.value.finishSound)
+        vm.setFinishSound(false)
+        assertEquals(false, vm.state.value.finishSound)
+        assertFalse(memory.store.state.value.finishSound)
+        // As after an import.
+        memory.settings.setFinishSound(true)
+        assertEquals(true, vm.state.value.finishSound)
+    }
+
+    @Test
     fun `the three preset times are listed and can be changed`() = test {
         val vm = vm()
         assertEquals(listOf("07:00", "14:55", "19:00"), vm.state.value.presets.map { it.label })
@@ -129,7 +161,7 @@ class SettingsViewModelTest {
         vm.export { out }
         assertEquals("backup", out.toString())
         assertTrue(closed)
-        assertEquals("Backup saved: 4 lists, 12 tasks and 1 step.", vm.state.value.backup?.text)
+        assertEquals("Backup saved: 4 lists, 12 tasks and 1 subtask.", vm.state.value.backup?.text)
         assertFalse(vm.state.value.backup!!.busy)
     }
 
@@ -138,7 +170,7 @@ class SettingsViewModelTest {
         val vm = vm()
         vm.import { ByteArrayInputStream("my backup".toByteArray()) }
         assertEquals("my backup", backup.imported)
-        assertEquals("Backup restored: 1 list, 1 task and 0 steps.", vm.state.value.backup?.text)
+        assertEquals("Backup restored: 1 list, 1 task and 0 subtasks.", vm.state.value.backup?.text)
     }
 
     @Test
@@ -161,7 +193,7 @@ class SettingsViewModelTest {
         val question = vm.state.value.importQuestion!!
         assertEquals("Replace everything with this backup?", question.title)
         assertEquals(
-            "It holds 34 tasks in 4 lists. Every task, list and step now in the app is replaced. This cannot be undone.",
+            "It holds 34 tasks in 4 lists. Every task, list and subtask now in the app is replaced. This cannot be undone.",
             question.message,
         )
 
@@ -173,7 +205,7 @@ class SettingsViewModelTest {
     @Test
     fun `the import question uses singular words for one`() {
         assertEquals(
-            "It holds 1 task in 1 list. Every task, list and step now in the app is replaced. This cannot be undone.",
+            "It holds 1 task in 1 list. Every task, list and subtask now in the app is replaced. This cannot be undone.",
             SettingsUiState.importQuestion(BackupSummary(lists = 1, tasks = 1, steps = 0)).message,
         )
     }

@@ -6,6 +6,9 @@ import androidx.compose.runtime.saveable.Saver
 sealed interface Screen {
     data object Day : Screen
     data object Lists : Screen
+
+    /** Every task, with and without a list. */
+    data object All : Screen
     data class ListOf(val listId: Long) : Screen
     data object Settings : Screen
 }
@@ -52,6 +55,7 @@ data class NavState(
         when (it) {
             Screen.Day -> "day"
             Screen.Lists -> "lists"
+            Screen.All -> "all"
             is Screen.ListOf -> "list:${it.listId}"
             Screen.Settings -> "settings"
         }
@@ -65,6 +69,7 @@ data class NavState(
                 when {
                     part == "day" -> Screen.Day
                     part == "lists" -> Screen.Lists
+                    part == "all" -> Screen.All
                     part == "settings" -> Screen.Settings
                     part.startsWith("list:") -> part.removePrefix("list:").toLongOrNull()?.let(Screen::ListOf)
                     part.startsWith("task:") -> {

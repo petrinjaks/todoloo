@@ -3,10 +3,16 @@ package app.todoloo.ui.detail
 import app.todoloo.domain.DayRules
 import app.todoloo.domain.Formats
 import app.todoloo.domain.RepeatKind
+import app.todoloo.domain.RepeatLimit
 import app.todoloo.domain.RepeatRule
+import app.todoloo.domain.StepPlace
 import app.todoloo.domain.TaskDetail
 import app.todoloo.domain.TaskList
+import app.todoloo.domain.indexFor
+import app.todoloo.domain.outline
 import app.todoloo.ui.common.Words
+import app.todoloo.ui.components.StepUi
+import app.todoloo.ui.components.toUi
 import app.todoloo.ui.quickadd.DayOption
 import app.todoloo.ui.quickadd.TimeOption
 import java.time.LocalDate
@@ -21,9 +27,6 @@ data class SheetChip<T>(
     val dot: Boolean = false,
 )
 
-/** A step as the sheet draws it. */
-data class StepUi(val id: Long, val title: String, val done: Boolean)
-
 /**
  * Everything the task detail sheet draws, with every rule already applied. Built by
  * [build] from the task, the lists, the preset times and today's date.
@@ -36,17 +39,23 @@ data class TaskDetailUiState(
     val missing: Boolean,
     val title: String,
     val notes: String,
-    /** Today, Tomorrow, the day after by name, Pick a day (or the picked day), No day. */
+    /** Today, Tomorrow, the other [DayRules.quickDays] by name, Pick a day (or the picked day), No day. */
     val dayChips: List<SheetChip<DayOption>>,
     /** No reminder, the three presets, Pick a time (or the picked time). */
     val timeChips: List<SheetChip<TimeOption>>,
-    /** Never, Daily, Weekdays, Weekly, Monthly, Yearly, Every N days. */
+    /** Never, Daily, Daily for N days, Weekdays, Weekly, Monthly, Yearly, Every N days. */
     val repeatChips: List<SheetChip<RepeatKind>>,
     /** "Every 3 days" with its stepper, while that choice is made; otherwise null. */
     val everyDays: Int?,
-    /** One chip per list. */
-    val listChips: List<SheetChip<Long>>,
+    /** The end of "Daily for N days" with its stepper, while that choice is made; otherwise null. */
+    val repeatLimit: RepeatLimit?,
+    /** One chip per list, then "No list" (null). */
+    val listChips: List<SheetChip<Long?>>,
+    /** Each step followed by the ones under it. */
     val steps: List<StepUi>,
+    /** The index in [steps] at which the step being typed is shown, and the step it is under, if any. */
+    val newStepIndex: Int,
+    val newStepParent: Long?,
     /** The task's day, for the calendar's selection. */
     val day: LocalDate?,
     /** The task's reminder time, for the time picker's starting value. */
@@ -55,14 +64,19 @@ data class TaskDetailUiState(
     /** The muted line under the reminder chips when the owner's last pick left the reminder in the past. */
     val passedLine: String? = null,
 ) {
-    /** "Every 3 days" */
-    val everyDaysLabel: String? get() = everyDays?.let { if (it == 1) "Every day" else "Every $it days" }
+    /** "For 7 days, until Fri 25": what the stepper says at [days]. */
+    fun limitLabel(limit: RepeatLimit, days: Int): String =
+        "For ${Words.count(days, "day")}, until ${Words.dayInSentence(limit.copy(days = days).lastDay, today)}"
 
     companion object {
+        /** "Every 3 days" */
+        fun everyDaysLabel(days: Int): String = if (days == 1) "Every day" else "Every $days days"
+
         fun loading(taskId: Long, today: LocalDate) = TaskDetailUiState(
             taskId = taskId, loaded = false, missing = false, title = "", notes = "",
-            dayChips = emptyList(), timeChips = emptyList(), repeatChips = emptyList(), everyDays = null,
-            listChips = emptyList(), steps = emptyList(), day = null, time = null, today = today,
+            dayChips = emptyList(), timeChips = emptyList(), repeatChips = emptyList(), everyDays = null, repeatLimit = null,
+            listChips = emptyList(), steps = emptyList(), newStepIndex = 0, newStepParent = null,
+            day = null, time = null, today = today,
         )
 
         fun build(
@@ -72,17 +86,17 @@ data class TaskDetailUiState(
             presets: List<LocalTime>,
             today: LocalDate,
             pickPassed: Boolean = false,
+            newStepPlace: StepPlace = StepPlace(),
         ): TaskDetailUiState {
             if (detail == null) return loading(taskId, today).copy(loaded = true, missing = true)
             val task = detail.task
             val day = task.day
             val time = task.reminderTime
 
-            val fixedDays = listOf(today, today.plusDays(1), today.plusDays(2))
-            val fixedLabels = listOf("Today", "Tomorrow", Formats.weekdayAndDay(today.plusDays(2)))
-            val customDay = day?.takeIf { it !in fixedDays }
+            val quickDays = DayRules.quickDays(today)
+            val customDay = day?.takeIf { it !in quickDays }
             val dayChips = buildList<SheetChip<DayOption>> {
-                fixedDays.forEachIndexed { i, d -> add(SheetChip(fixedLabels[i], day == d, DayOption.On(d))) }
+                quickDays.forEach { add(SheetChip(Words.quickDay(it, today), day == it, DayOption.On(it))) }
                 add(SheetChip(customDay?.let { Formats.relativeDay(it, today) } ?: "Pick a day", customDay != null, DayOption.Pick))
                 add(SheetChip("No day", day == null, DayOption.NoDay))
             }
@@ -103,8 +117,8 @@ data class TaskDetailUiState(
                 )
             }
 
-            val kind = task.repeatRule?.kind ?: RepeatKind.NEVER
-            val repeatChips = RepeatKind.entries.map { SheetChip(it.label, it == kind, it) }
+            val repeatChips = RepeatKind.entries.map { SheetChip(it.label, it == task.repeatKind, it) }
+            val steps = detail.steps.outline()
 
             return TaskDetailUiState(
                 taskId = task.id,
@@ -116,8 +130,12 @@ data class TaskDetailUiState(
                 timeChips = timeChips,
                 repeatChips = repeatChips,
                 everyDays = (task.repeatRule as? RepeatRule.EveryNDays)?.days,
-                listChips = lists.map { SheetChip(it.name, it.id == task.listId, it.id) },
-                steps = detail.steps.map { StepUi(it.id, it.title, it.done) },
+                repeatLimit = task.repeatLimit,
+                listChips = lists.map { SheetChip<Long?>(it.name, it.id == task.listId, it.id) } +
+                    SheetChip<Long?>("No list", task.listId == null, null),
+                steps = steps.toUi(),
+                newStepIndex = steps.indexFor(newStepPlace),
+                newStepParent = newStepPlace.within(steps).parentId,
                 day = day,
                 time = time,
                 today = today,

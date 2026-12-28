@@ -52,10 +52,10 @@ object DialType {
     /** A task title in a row; the number on a day key. */
     val Row = style(15f, FontWeight.Medium)
 
-    /** Typed text in the input; a finished task's title (drawn in the done colour). */
+    /** Typed text in the input; a finished task's title (drawn in the done colour); a step. */
     val Input = style(15f, FontWeight.Normal)
 
-    /** A step in the detail sheet; notes. */
+    /** A step under another step; notes. */
     val Step = style(14f, FontWeight.Normal)
 
     /** Chips. */
@@ -67,7 +67,7 @@ object DialType {
     /** The label on a word key such as "Settings". */
     val Key = style(13f, FontWeight.Medium)
 
-    /** List name, repeat word and step count in a row; section labels; sheet labels. */
+    /** List name and repeat word in a row; section labels; sheet labels. */
     val Meta = style(12.5f, FontWeight.Normal, DialColors.Muted)
 
     /** A reminder time in a row. */

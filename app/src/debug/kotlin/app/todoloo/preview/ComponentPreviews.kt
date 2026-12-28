@@ -30,6 +30,7 @@ import app.todoloo.ui.components.ChipRow
 import app.todoloo.ui.components.ChipSurface
 import app.todoloo.ui.components.DayKey
 import app.todoloo.ui.components.DayKeyRow
+import app.todoloo.ui.components.DayMark
 import app.todoloo.ui.components.DialCalendar
 import app.todoloo.ui.components.DialPanel
 import app.todoloo.ui.components.DialPress
@@ -42,7 +43,7 @@ import app.todoloo.ui.components.KeyGlyph
 import app.todoloo.ui.components.SectionLabel
 import app.todoloo.ui.components.SheetLabel
 import app.todoloo.ui.components.SheetTitle
-import app.todoloo.ui.components.StepRow
+import app.todoloo.ui.components.StepUi
 import app.todoloo.ui.components.TaskRow
 import app.todoloo.ui.components.TaskRowModel
 import app.todoloo.ui.components.TextKey
@@ -54,13 +55,21 @@ import java.time.LocalTime
 
 private val day = SampleData.REFERENCE_DAY
 
+private val sampleSteps = listOf(
+    StepUi(1, "Get new photos", done = true),
+    StepUi(2, "Fill in the form", done = false),
+    StepUi(3, "Find the old number", done = true, parentId = 2),
+    StepUi(4, "Sign it", done = false, parentId = 2),
+    StepUi(5, "Pay the fee", done = false),
+)
+
 @Composable
 private fun Caption(text: String) {
     DialText(text, DialType.Meta, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp))
 }
 
 /** Every component and its states on one sheet, on the housing. */
-@Preview(name = "Components", widthDp = 360, heightDp = 2060)
+@Preview(name = "Components", widthDp = 360, heightDp = 2190)
 @Composable
 fun ComponentsPreview() {
     CompositionLocalProvider(LocalIndication provides DialPress) {
@@ -70,11 +79,11 @@ fun ComponentsPreview() {
                 .background(DialColors.Housing)
                 .padding(14.dp),
         ) {
-            Caption("Task rows: open, every meta item, carried over, finishing, finished")
+            Caption("Task rows: open, carried over, steps, finishing, finished")
             DialPanel {
                 TaskRow(TaskRowModel(1, "Call the supplier", listName = "Work", time = "14:00", reminderLive = true), {}, {})
                 TaskRow(TaskRowModel(2, "Pick up parcel", carriedTag = "from Fri", listName = "Home", time = "09:00"), {}, {})
-                TaskRow(TaskRowModel(3, "Renew passport", repeatLabel = "yearly", stepsLabel = "2 of 4", listName = "Admin"), {}, {})
+                TaskRow(TaskRowModel(3, "Renew passport", repeatLabel = "yearly", listName = "Admin", steps = sampleSteps), {}, {})
                 TaskRow(TaskRowModel(4, "A very long title that has to end in an ellipsis", listName = "Home"), {}, {})
                 TaskRow(TaskRowModel(5, "Send the revised offer", listName = "Work"), {}, {}, finishing = true)
                 TaskRow(TaskRowModel(6, "Book car service", done = true), {}, {}, showDivider = false)
@@ -117,7 +126,7 @@ fun ComponentsPreview() {
             Box(Modifier.padding(top = 8.dp)) { InputPill("Buy milk", {}, {}, "Add a task") }
             Caption("Undo bar")
             UndoBar("Finished: Send the revised offer", {})
-            Caption("Inside a panel: chips, steps")
+            Caption("Inside a panel: chips")
             DialPanel(Modifier.padding(bottom = 4.dp)) {
                 Column(Modifier.padding(14.dp)) {
                     ChipRow {
@@ -126,14 +135,22 @@ fun ComponentsPreview() {
                         Chip("14:55", selected = true, onClick = {}, surface = ChipSurface.Panel, dot = true)
                         Chip("Pick a time", selected = false, onClick = {}, surface = ChipSurface.Panel)
                     }
-                    StepRow("Get new photos", done = true, onToggle = {})
-                    StepRow("Pay the fee", done = false, onToggle = {})
                 }
             }
             Caption("Calendar and time picker")
             DialPanel {
                 Column(Modifier.padding(14.dp)) {
-                    DialCalendar(today = day, selected = day.plusDays(5), onPick = {}, onCancel = {})
+                    DialCalendar(
+                        today = day,
+                        selected = day.plusDays(5),
+                        marks = mapOf(
+                            day to DayMark(listOf(0, 1, null), "open tasks in Home, Work and without a list"),
+                            day.plusDays(3) to DayMark(listOf(2), "open tasks in Admin"),
+                            day.plusDays(5) to DayMark(listOf(7, 6), "open tasks in Garden, Car"),
+                        ),
+                        onPick = {},
+                        onCancel = {},
+                    )
                 }
             }
             Box(Modifier.height(8.dp))
@@ -148,7 +165,7 @@ fun ComponentsPreview() {
 
 /**
  * The sheet container over Today, carrying the top of the task detail design: proof that
- * the chips, step rows and sheet can be drawn together.
+ * the chips and the sheet can be drawn together.
  */
 @Preview(name = "Sheet", widthDp = 360, heightDp = 720)
 @Composable
@@ -161,7 +178,7 @@ fun SheetPreview() {
                 SheetTitle("Renew passport")
                 SheetLabel("Day")
                 ChipRow {
-                    listOf("Today", "Tomorrow", "Mon 21", "Pick a day", "No day").forEachIndexed { i, label ->
+                    listOf("Today", "Tomorrow", "Mon 21", "Tue 22", "Sat 26", "Pick a day", "No day").forEachIndexed { i, label ->
                         Chip(label, selected = i == 0, onClick = {}, surface = ChipSurface.Panel)
                     }
                 }
@@ -173,13 +190,10 @@ fun SheetPreview() {
                 }
                 SheetLabel("Repeats")
                 ChipRow {
-                    RepeatKind.entries.filter { it != RepeatKind.EVERY_N_DAYS }.forEach { kind ->
+                    RepeatKind.entries.forEach { kind ->
                         Chip(kind.label, selected = kind == RepeatKind.NEVER, onClick = {}, surface = ChipSurface.Panel)
                     }
                 }
-                SheetLabel("Steps")
-                StepRow("Get new photos", done = true, onToggle = {})
-                StepRow("Pay the fee", done = false, onToggle = {})
                 SheetLabel("Notes")
                 DialText(
                     "Old passport expires in March.",
@@ -200,7 +214,7 @@ private fun NarrowRows() {
     Column(Modifier.background(DialColors.Housing).padding(14.dp)) {
         DialPanel {
             TaskRow(
-                TaskRowModel(1, "Renew passport", repeatLabel = "weekly", stepsLabel = "0 of 4", listName = "Admin", time = "14:55", reminderLive = true),
+                TaskRowModel(1, "Renew passport", repeatLabel = "weekly", listName = "Admin", time = "14:55", reminderLive = true),
                 {}, {},
             )
             TaskRow(TaskRowModel(2, "Pick up parcel", carriedTag = "from Fri", listName = "Home", time = "09:00"), {}, {})
